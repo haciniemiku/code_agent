@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.agent_runs/
+sample_repo/
+artifacts/runtime_report.md
+.venv/
+venv/

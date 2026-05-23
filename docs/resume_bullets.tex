@@ -1,0 +1,14 @@
+\projectheader{Agent Runtime 控制层与上下文治理实验平台}{个人项目 · 二次工程化改造}
+\techstack{Python \textbar{} Agent Runtime \textbar{} Tool Adapter \textbar{} Context Engineering \textbar{} SQLite Memory \textbar{} Checkpoint / Resume \textbar{} Run Trace \textbar{} Eval}
+
+\begin{itemize}
+    \item \textbf{Runtime 控制层：}参考 LangGraph 的 stateful graph / checkpointer 思路与 OpenAI Agents 风格的 run-step-tool-call-trace 事件模型，将长链路代码仓库任务拆分为 run、step、tool call、artifact、checkpoint 和 trace event 等状态对象，统一管理工具执行、上下文构造、异常回退、运行产物和状态持久化。
+
+    \item \textbf{上下文治理：}设计任务计划、近期对话、文件摘要、关键决策和长期记忆的分层上下文构造策略，在预算超限时优先裁剪低价值对话和冗余工具结果；在 15 组本地回归样本中，平均 prompt 长度从 17039 chars 降至 5976 chars，平均压缩约 61.5\%。
+
+    \item \textbf{结构化记忆：}基于 SQLite 实现 memory store，将已访问文件摘要、计划状态和产物索引写入可复用记忆；在 5 轮 follow-up 实验中，首轮累计读取 150 次文件，后续重复文件读取降至 0 次，并通过 memory hit trace 验证复用路径。
+
+    \item \textbf{Checkpoint / Resume：}实现每轮 step 后的 checkpoint 持久化，保存 agent state、visited files、plan progress、pending actions 与 workspace fingerprint；在 5 次模拟中断恢复实验中恢复成功率 100\%，并能检测 workspace drift 后记录恢复决策。
+
+    \item \textbf{Trace 与回归评测：}记录 context build、tool call、memory hit、resume、step completed 等 JSONL trace，并提供 trace replay 工具；构建上下文压缩、记忆复用、中断恢复、workspace drift 和工具越界读取等回归场景，为 AgentOps 分析提供可回放数据。
+\end{itemize}

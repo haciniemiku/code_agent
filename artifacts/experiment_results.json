@@ -1,0 +1,262 @@
+{
+  "metrics": {
+    "context": {
+      "trials": 15,
+      "avg_raw_prompt": 17039.066666666666,
+      "avg_governed_prompt": 5976.066666666667,
+      "avg_compression_ratio": 0.6147871460701435,
+      "min_compression_ratio": 0.4087748005727142,
+      "max_compression_ratio": 0.7628474146804973
+    },
+    "memory": {
+      "trials": 5,
+      "avg_repeated_read_reduction": 1.0,
+      "avg_followup_memory_hits": 30,
+      "total_first_run_reads": 150,
+      "total_followup_completed_reads": 0
+    },
+    "resume": {
+      "trials": 5,
+      "resume_success_rate": 1.0,
+      "drift_detection_rate": 1.0,
+      "avg_trace_events": 9
+    },
+    "tool_boundary": {
+      "trials": 5,
+      "blocked_escape_read_rate": 1.0
+    }
+  },
+  "context_trials": [
+    {
+      "trial": 0,
+      "scenario": "short_followup",
+      "raw_prompt": 9778,
+      "governed_prompt": 5781,
+      "compression_ratio": 0.4087748005727142,
+      "memory_hits": 30
+    },
+    {
+      "trial": 0,
+      "scenario": "repo_sweep",
+      "raw_prompt": 15022,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.601251497803222,
+      "memory_hits": 30
+    },
+    {
+      "trial": 0,
+      "scenario": "long_debug",
+      "raw_prompt": 21226,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.717798925845661,
+      "memory_hits": 30
+    },
+    {
+      "trial": 1,
+      "scenario": "short_followup",
+      "raw_prompt": 10467,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.4277252316805197,
+      "memory_hits": 30
+    },
+    {
+      "trial": 1,
+      "scenario": "repo_sweep",
+      "raw_prompt": 15870,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.6225582860743542,
+      "memory_hits": 30
+    },
+    {
+      "trial": 1,
+      "scenario": "long_debug",
+      "raw_prompt": 22234,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.7305927858235135,
+      "memory_hits": 30
+    },
+    {
+      "trial": 2,
+      "scenario": "short_followup",
+      "raw_prompt": 11156,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.4630692004302618,
+      "memory_hits": 30
+    },
+    {
+      "trial": 2,
+      "scenario": "repo_sweep",
+      "raw_prompt": 16719,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.6417249835516479,
+      "memory_hits": 30
+    },
+    {
+      "trial": 2,
+      "scenario": "long_debug",
+      "raw_prompt": 23242,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.7422769124860167,
+      "memory_hits": 30
+    },
+    {
+      "trial": 3,
+      "scenario": "short_followup",
+      "raw_prompt": 11845,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.49430139299282394,
+      "memory_hits": 30
+    },
+    {
+      "trial": 3,
+      "scenario": "repo_sweep",
+      "raw_prompt": 17568,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.6590391621129326,
+      "memory_hits": 30
+    },
+    {
+      "trial": 3,
+      "scenario": "long_debug",
+      "raw_prompt": 24250,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.7529896907216495,
+      "memory_hits": 30
+    },
+    {
+      "trial": 4,
+      "scenario": "short_followup",
+      "raw_prompt": 12534,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.5220998883038137,
+      "memory_hits": 30
+    },
+    {
+      "trial": 4,
+      "scenario": "repo_sweep",
+      "raw_prompt": 18417,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.6747570179725254,
+      "memory_hits": 30
+    },
+    {
+      "trial": 4,
+      "scenario": "long_debug",
+      "raw_prompt": 25258,
+      "governed_prompt": 5990,
+      "compression_ratio": 0.7628474146804973,
+      "memory_hits": 30
+    }
+  ],
+  "memory_trials": [
+    {
+      "trial": 0,
+      "file_count": 20,
+      "first_run_reads": 20,
+      "followup_completed_reads": 0,
+      "followup_memory_hits": 20,
+      "repeated_read_reduction": 1.0
+    },
+    {
+      "trial": 1,
+      "file_count": 25,
+      "first_run_reads": 25,
+      "followup_completed_reads": 0,
+      "followup_memory_hits": 25,
+      "repeated_read_reduction": 1.0
+    },
+    {
+      "trial": 2,
+      "file_count": 30,
+      "first_run_reads": 30,
+      "followup_completed_reads": 0,
+      "followup_memory_hits": 30,
+      "repeated_read_reduction": 1.0
+    },
+    {
+      "trial": 3,
+      "file_count": 35,
+      "first_run_reads": 35,
+      "followup_completed_reads": 0,
+      "followup_memory_hits": 35,
+      "repeated_read_reduction": 1.0
+    },
+    {
+      "trial": 4,
+      "file_count": 40,
+      "first_run_reads": 40,
+      "followup_completed_reads": 0,
+      "followup_memory_hits": 40,
+      "repeated_read_reduction": 1.0
+    }
+  ],
+  "resume_trials": [
+    {
+      "trial": 0,
+      "completed_after_interrupt": false,
+      "completed_after_resume": true,
+      "drift_detected": true,
+      "checkpoint_count": 3,
+      "trace_events": 9
+    },
+    {
+      "trial": 1,
+      "completed_after_interrupt": false,
+      "completed_after_resume": true,
+      "drift_detected": true,
+      "checkpoint_count": 3,
+      "trace_events": 9
+    },
+    {
+      "trial": 2,
+      "completed_after_interrupt": false,
+      "completed_after_resume": true,
+      "drift_detected": true,
+      "checkpoint_count": 3,
+      "trace_events": 9
+    },
+    {
+      "trial": 3,
+      "completed_after_interrupt": false,
+      "completed_after_resume": true,
+      "drift_detected": true,
+      "checkpoint_count": 3,
+      "trace_events": 9
+    },
+    {
+      "trial": 4,
+      "completed_after_interrupt": false,
+      "completed_after_resume": true,
+      "drift_detected": true,
+      "checkpoint_count": 3,
+      "trace_events": 9
+    }
+  ],
+  "boundary_trials": [
+    {
+      "trial": 0,
+      "blocked_escape_read": true,
+      "error_type": "ToolBoundaryError"
+    },
+    {
+      "trial": 1,
+      "blocked_escape_read": true,
+      "error_type": "ToolBoundaryError"
+    },
+    {
+      "trial": 2,
+      "blocked_escape_read": true,
+      "error_type": "ToolBoundaryError"
+    },
+    {
+      "trial": 3,
+      "blocked_escape_read": true,
+      "error_type": "ToolBoundaryError"
+    },
+    {
+      "trial": 4,
+      "blocked_escape_read": true,
+      "error_type": "ToolBoundaryError"
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+# Agent Runtime 控制层与上下文治理实验平台
+
+这是一个可本地运行的 Agent Runtime 实验项目，用来复现长链路代码仓库任务里的几个核心工程问题：Runtime 控制层、上下文治理、结构化记忆、Checkpoint / Resume、Run Trace 和回归评测。
+
+## 架构参考
+
+这版主参考 **LangGraph** 的 stateful graph / checkpointer 思路：
+
+- 长任务不再只是一轮 prompt，而是一个可推进、可恢复的 `AgentState`。
+- 每轮 step 后保存 checkpoint，resume 时从最近状态继续。
+- 状态中显式保存 plan progress、visited files、pending actions、artifacts 和 decisions。
+
+同时借鉴 **OpenAI Agents / Responses API** 一类运行时的事件建模：
+
+- `Run`
+- `Step`
+- `ToolCall`
+- `Artifact`
+- `TraceEvent`
+
+所以这个项目可以理解为一个轻量的 “LangGraph-like runtime + OpenAI-style trace schema”。它没有依赖现成 Agent 框架，而是把控制层、上下文构造、工具边界、记忆复用和恢复策略拆开实现，方便面试时讲工程细节。
+
+## 快速运行
+
+```bash
+python -m agent_runtime.demo
+python -m agent_runtime.eval_runner --trials 5 --output-dir artifacts
+```
+
+回放某次 run 的 trace：
+
+```bash
+python -m agent_runtime.trace_replay .agent_runs/traces/<run_id>.jsonl
+```
+
+运行测试：
+
+```bash
+python -m pytest -q
+```
+
+## 运行产物
+
+- `.agent_runs/checkpoints/`：每轮 checkpoint。
+- `.agent_runs/traces/`：JSONL trace。
+- `.agent_runs/memory.sqlite3`：SQLite 结构化记忆库。
+- `artifacts/runtime_report.md`：demo 任务产物。
+- `artifacts/experiment_report.md`：多场景实验报告。
+- `artifacts/experiment_results.json`：原始实验指标。
+- `docs/resume_bullets.tex`：按真实实验数据改写后的 LaTeX 简历项目描述。
+
+## 核心模块
+
+- `agent_runtime.models`：run、step、tool call、artifact、checkpoint、agent state 等状态对象。
+- `agent_runtime.runtime`：runtime 控制层，统一管理 step 推进、工具执行、上下文构造、checkpoint 和 trace。
+- `agent_runtime.context`：分层上下文构造，组合近期对话、任务计划、文件摘要、关键决策和长期记忆。
+- `agent_runtime.memory`：SQLite memory store，保存文件摘要、工具结果、关键决策和 follow-up 可复用状态。
+- `agent_runtime.checkpoint`：checkpoint / resume 持久化与 workspace fingerprint。
+- `agent_runtime.tools`：tool adapter，把文件系统能力封装成受控工具，并阻断 workspace 越界访问。
+- `agent_runtime.trace_replay`：读取 JSONL trace，统计事件、工具调用、memory hit 和 context build 指标。
+- `agent_runtime.eval_runner`：多场景回归实验，覆盖上下文压缩、记忆复用、中断恢复、workspace drift 和工具边界。
+
+## 当前实验结果
+
+最近一次本地实验命令：
+
+```bash
+python -m agent_runtime.eval_runner --trials 5 --output-dir artifacts
+```
+
+结果摘要：
+
+- 上下文治理：15 组样本，平均 raw prompt 17039 chars，平均 governed prompt 5976 chars，平均压缩 61.5%。
+- 结构化记忆：5 轮 follow-up，首轮累计读取 150 次文件，follow-up 实际重复读取 0 次，平均重复读取减少 100.0%。
+- Checkpoint / Resume：5 次中断恢复，恢复成功率 100.0%，workspace drift 检测率 100.0%。
+- 工具边界：5 次越界读取尝试，阻断率 100.0%。
+
+完整报告见 `artifacts/experiment_report.md`。
+
+## 面试讲法
+
+这个项目的重点不是“调了一个大模型 API”，而是把 Agent 长任务里的工程问题拆开：
+
+- 状态怎么建模：run、step、tool call、artifact、checkpoint。
+- 上下文怎么治理：计划、摘要、决策、近期对话和长期记忆分层。
+- 工具怎么封装：通过 Tool Adapter 控制 workspace 边界和工具结果结构。
+- 失败怎么恢复：每轮 step 后 checkpoint，resume 时做 workspace fingerprint 校验。
+- 怎么证明有效：用 eval runner 重复跑上下文压缩、memory reuse、resume、drift 和 boundary 场景。
