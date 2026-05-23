@@ -1,6 +1,6 @@
-# Agent Runtime 控制层与上下文治理实验平台
+# Repo Agent Runtime 控制层与上下文治理实验平台
 
-这是一个可本地运行的 Agent Runtime 实验项目，用来复现长链路代码仓库任务里的几个核心工程问题：Runtime 控制层、上下文治理、结构化记忆、Checkpoint / Resume、Run Trace 和回归评测。
+这是一个可本地运行的 Repo Agent 实验项目，用来复现“Agent 读取真实 GitHub 仓库并完成长链路分析任务”里的几个核心工程问题：Runtime 控制层、上下文治理、结构化记忆、Checkpoint / Resume、Run Trace 和回归评测。
 
 ## 架构参考
 
@@ -18,13 +18,25 @@
 - `Artifact`
 - `TraceEvent`
 
-所以这个项目可以理解为一个轻量的 “LangGraph-like runtime + OpenAI-style trace schema”。它没有依赖现成 Agent 框架，而是把控制层、上下文构造、工具边界、记忆复用和恢复策略拆开实现，方便面试时讲工程细节。
+所以这个项目可以理解为一个轻量的 “LangGraph-like Repo Agent runtime + OpenAI-style trace schema”。它没有依赖现成 Agent 框架，而是把仓库读取、控制层、上下文构造、工具边界、记忆复用和恢复策略拆开实现，方便面试时讲工程细节。
 
 ## 快速运行
 
 ```bash
 python -m agent_runtime.demo
 python -m agent_runtime.eval_runner --trials 5 --output-dir artifacts
+```
+
+读取真实 GitHub 仓库：
+
+```bash
+python -m agent_runtime.repo_agent --repo-url https://github.com/pallets/itsdangerous.git --force-clone --output artifacts/real_repo_report.md --json-output artifacts/real_repo_result.json
+```
+
+读取本地已有仓库：
+
+```bash
+python -m agent_runtime.repo_agent --repo-path real_repos/pallets__itsdangerous --output artifacts/real_repo_report.md --json-output artifacts/real_repo_result.json
 ```
 
 回放某次 run 的 trace：
@@ -47,6 +59,8 @@ python -m pytest -q
 - `artifacts/runtime_report.md`：demo 任务产物。
 - `artifacts/experiment_report.md`：多场景实验报告。
 - `artifacts/experiment_results.json`：原始实验指标。
+- `artifacts/real_repo_report.md`：真实 GitHub 仓库分析报告。
+- `artifacts/real_repo_result.json`：真实仓库实验原始指标。
 - `docs/resume_bullets.tex`：按真实实验数据改写后的 LaTeX 简历项目描述。
 
 ## 核心模块
@@ -57,32 +71,37 @@ python -m pytest -q
 - `agent_runtime.memory`：SQLite memory store，保存文件摘要、工具结果、关键决策和 follow-up 可复用状态。
 - `agent_runtime.checkpoint`：checkpoint / resume 持久化与 workspace fingerprint。
 - `agent_runtime.tools`：tool adapter，把文件系统能力封装成受控工具，并阻断 workspace 越界访问。
+- `agent_runtime.repo_agent`：Repo Agent 入口，支持本地 repo 路径和 GitHub URL shallow clone。
 - `agent_runtime.trace_replay`：读取 JSONL trace，统计事件、工具调用、memory hit 和 context build 指标。
 - `agent_runtime.eval_runner`：多场景回归实验，覆盖上下文压缩、记忆复用、中断恢复、workspace drift 和工具边界。
 
-## 当前实验结果
+## 真实仓库实验结果
 
-最近一次本地实验命令：
+最近一次真实 GitHub 仓库实验命令：
 
 ```bash
-python -m agent_runtime.eval_runner --trials 5 --output-dir artifacts
+python -m agent_runtime.repo_agent --repo-url https://github.com/pallets/itsdangerous.git --force-clone --output artifacts/real_repo_report.md --json-output artifacts/real_repo_result.json
 ```
 
 结果摘要：
 
-- 上下文治理：15 组样本，平均 raw prompt 17039 chars，平均 governed prompt 5976 chars，平均压缩 61.5%。
-- 结构化记忆：5 轮 follow-up，首轮累计读取 150 次文件，follow-up 实际重复读取 0 次，平均重复读取减少 100.0%。
-- Checkpoint / Resume：5 次中断恢复，恢复成功率 100.0%，workspace drift 检测率 100.0%。
-- 工具边界：5 次越界读取尝试，阻断率 100.0%。
+- 仓库：`pallets/itsdangerous`
+- 首轮真实读取并摘要源码/配置/文档文件：29 个。
+- follow-up 阶段 memory hit：29 次。
+- follow-up 重复文件读取：0 次。
+- 平均 raw prompt：11176 chars。
+- 平均 governed prompt：3112 chars。
+- 上下文压缩：72.2%。
 
-完整报告见 `artifacts/experiment_report.md`。
+完整报告见 `artifacts/real_repo_report.md`，原始指标见 `artifacts/real_repo_result.json`。
 
 ## 面试讲法
 
 这个项目的重点不是“调了一个大模型 API”，而是把 Agent 长任务里的工程问题拆开：
 
+- 仓库怎么接入：GitHub URL 先 shallow clone 到本地受控目录，再由 Repo Agent 读取文件系统。
 - 状态怎么建模：run、step、tool call、artifact、checkpoint。
 - 上下文怎么治理：计划、摘要、决策、近期对话和长期记忆分层。
 - 工具怎么封装：通过 Tool Adapter 控制 workspace 边界和工具结果结构。
 - 失败怎么恢复：每轮 step 后 checkpoint，resume 时做 workspace fingerprint 校验。
-- 怎么证明有效：用 eval runner 重复跑上下文压缩、memory reuse、resume、drift 和 boundary 场景。
+- 怎么证明有效：在真实 GitHub 仓库上跑 first pass / follow-up，对比文件读取次数、memory hit 和 context build 指标。

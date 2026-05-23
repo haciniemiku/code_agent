@@ -5,6 +5,7 @@ from pathlib import Path
 from agent_runtime.runtime import AgentRuntime
 from agent_runtime.tools import ToolBoundaryError
 from agent_runtime.trace_replay import summarize_trace
+from agent_runtime.repo_agent import github_repo_name
 
 
 def test_runtime_checkpoint_resume(tmp_path: Path) -> None:
@@ -69,3 +70,8 @@ def test_trace_replay_summarizes_events(tmp_path: Path) -> None:
     assert summary["event_count"] > 0
     assert summary["event_types"]["context_build"] >= 1
     assert summary["tool_calls"]["read_file:completed"] == 1
+
+
+def test_github_repo_name_parses_https_and_ssh() -> None:
+    assert github_repo_name("https://github.com/pallets/itsdangerous.git") == "pallets__itsdangerous"
+    assert github_repo_name("git@github.com:pallets/itsdangerous.git") == "pallets__itsdangerous"

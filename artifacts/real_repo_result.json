@@ -1,0 +1,19 @@
+{
+  "repo_path": "D:\\26386\\Desktop\\code_agent\\real_repos\\pallets__itsdangerous",
+  "first_run_id": "run_d19285929fa7",
+  "followup_run_id": "run_3114e83f9fdf",
+  "source_files_seen": 29,
+  "first_run_reads": 29,
+  "followup_reads": 0,
+  "followup_memory_hits": 29,
+  "repeated_read_reduction": 1.0,
+  "avg_raw_prompt": 11176.333333333334,
+  "avg_governed_prompt": 3112.1666666666665,
+  "context_compression": 0.7215395627665604,
+  "first_artifacts": [
+    "D:/26386/Desktop/code_agent/real_repos/pallets__itsdangerous/artifacts/runtime_report.md"
+  ],
+  "followup_artifacts": [
+    "D:/26386/Desktop/code_agent/real_repos/pallets__itsdangerous/artifacts/runtime_report.md"
+  ]
+}

@@ -9,6 +9,7 @@ dependencies = []
 agent-runtime-demo = "agent_runtime.demo:main"
 agent-runtime-eval = "agent_runtime.eval_runner:main"
 agent-runtime-trace = "agent_runtime.trace_replay:main"
+agent-runtime-repo = "agent_runtime.repo_agent:main"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -3,6 +3,7 @@ __pycache__/
 .pytest_cache/
 .agent_runs/
 sample_repo/
+real_repos/
 artifacts/runtime_report.md
 .venv/
 venv/
