@@ -21,6 +21,15 @@ from .trace_replay import render_summary, summarize_trace
 
 MAX_TOOL_RESULT_CHARS = 6000
 DEFAULT_MAX_TURNS = 8
+SUPPORTED_TOOL_TYPES = {
+    "list_files",
+    "read_file",
+    "search_files",
+    "summarize_trace",
+    "edit_file",
+    "write_file",
+    "run_command",
+}
 
 
 AGENT_SYSTEM_PROMPT = """You are a repo coding agent.
@@ -209,7 +218,7 @@ class AgentLoop:
             return truncate_tool_result("\n".join(result.value))
 
         if action.tool == "read_file":
-            path = require_arg(action.args, "path")
+            path = self.normalize_tool_path(require_arg(action.args, "path"))
             memory_key = f"file:{path}"
             remembered = self.memory.get(memory_key)
             if remembered is not None:
@@ -243,14 +252,14 @@ class AgentLoop:
             return truncate_tool_result("\n".join(matches) or "No matches.")
 
         if action.tool == "summarize_trace":
-            path = require_arg(action.args, "path")
+            path = self.normalize_tool_path(require_arg(action.args, "path"))
             trace_path = (self.workspace / path).resolve()
             if not trace_path.is_relative_to(self.workspace):
                 raise ValueError(f"trace path escapes workspace: {path}")
             return truncate_tool_result(render_summary(summarize_trace(trace_path)))
 
         if action.tool == "edit_file":
-            path = require_arg(action.args, "path")
+            path = self.normalize_tool_path(require_arg(action.args, "path"))
             old_text = require_arg(action.args, "old_text")
             new_text = require_arg(action.args, "new_text", allow_empty=True)
             current = self.tools.read_file(path).value
@@ -269,7 +278,7 @@ class AgentLoop:
             return f"Edit applied to {path}.\n{diff}"
 
         if action.tool == "write_file":
-            path = require_arg(action.args, "path")
+            path = self.normalize_tool_path(require_arg(action.args, "path"))
             content = require_arg(action.args, "content", allow_empty=True)
             try:
                 current = self.tools.read_file(path).value
@@ -292,6 +301,16 @@ class AgentLoop:
 
         raise ValueError(f"unsupported tool: {action.tool}")
 
+    def normalize_tool_path(self, path: str) -> str:
+        raw = path.strip()
+        candidate = Path(raw)
+        if candidate.is_absolute():
+            resolved = candidate.resolve()
+            if not resolved.is_relative_to(self.workspace):
+                raise ValueError(f"path escapes workspace: {path}")
+            return resolved.relative_to(self.workspace).as_posix()
+        return raw.replace("\\", "/")
+
 
 def parse_model_action(content: str) -> ModelAction:
     return parse_model_actions(content)[0]
@@ -310,6 +329,12 @@ def model_action_from_data(data: dict[str, Any], fallback_content: str) -> Model
         return ModelAction(
             type="tool_call",
             tool=str(data.get("tool") or ""),
+            args=data.get("args") if isinstance(data.get("args"), dict) else {},
+        )
+    if action_type in SUPPORTED_TOOL_TYPES:
+        return ModelAction(
+            type="tool_call",
+            tool=action_type,
             args=data.get("args") if isinstance(data.get("args"), dict) else {},
         )
     return ModelAction(type="final", content=str(data.get("content") or fallback_content))

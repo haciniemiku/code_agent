@@ -54,6 +54,21 @@ def test_parse_model_actions_reads_multiple_json_objects() -> None:
     assert [action.args["path"] for action in actions] == ["AGENTS.md", "README.md", "plan.md"]
 
 
+def test_parse_model_actions_reads_deepseek_dsml_tool_calls() -> None:
+    actions = parse_model_actions(
+        """
+        让我先查看关键文件。
+        <｜｜DSML｜｜tool_calls>
+        {"type":"read_file","args":{"path":"D:/repo/README.md"}}
+        {"type":"read_file","args":{"path":"D:/repo/AGENTS.md"}}
+        </｜｜DSML｜｜tool_calls>
+        """
+    )
+
+    assert [action.type for action in actions] == ["tool_call", "tool_call"]
+    assert [action.tool for action in actions] == ["read_file", "read_file"]
+
+
 def test_agent_loop_runs_model_driven_tools(tmp_path: Path) -> None:
     (tmp_path / "README.md").write_text("# Demo\n\nHello runtime.\n", encoding="utf-8")
     gateway = ScriptedGateway(
@@ -100,6 +115,33 @@ def test_agent_loop_executes_multiple_tool_calls_from_one_response(tmp_path: Pat
     summary = summarize_trace(Path(result.trace_path))
     assert summary["event_types"]["tool_requested"] == 2
     assert summary["event_types"]["tool_completed"] == 2
+
+
+def test_agent_loop_executes_dsml_tool_calls_with_absolute_paths(tmp_path: Path) -> None:
+    agents = tmp_path / "AGENTS.md"
+    readme = tmp_path / "README.md"
+    agents.write_text("# Agents\n", encoding="utf-8")
+    readme.write_text("# Readme\n", encoding="utf-8")
+    gateway = ScriptedGateway(
+        [
+            "\n".join(
+                [
+                    "<｜｜DSML｜｜tool_calls>",
+                    json.dumps({"type": "read_file", "args": {"path": agents.as_posix()}}),
+                    json.dumps({"type": "read_file", "args": {"path": readme.as_posix()}}),
+                    "</｜｜DSML｜｜tool_calls>",
+                ]
+            ),
+            json.dumps({"type": "final", "content": "read both files"}),
+        ]
+    )
+
+    result = AgentLoop(tmp_path, gateway=gateway).run("read project docs")
+
+    assert result.final_answer == "read both files"
+    assert [item["args"]["path"] for item in result.tool_calls] == [agents.as_posix(), readme.as_posix()]
+    assert "Agents" in result.tool_calls[0]["result"]
+    assert "Readme" in result.tool_calls[1]["result"]
 
 
 def test_agent_loop_reuses_memory_for_file_reads(tmp_path: Path) -> None:
