@@ -13,7 +13,7 @@ This repository is a local experiment for a repo-oriented agent runtime. It is n
 - a terminal interface
 - a lightweight model API gateway
 
-The central idea is to separate the "agent runtime" concerns from the model provider. The runtime can list files, read candidate source files, summarize them, persist memory, write artifacts, record traces, and replay traces. The API gateway can call mock, DeepSeek, or OpenAI-compatible chat-completion endpoints, but the runtime itself is still mostly deterministic and rule-driven.
+The central idea is to separate the "agent runtime" concerns from the model provider. The deterministic runtime can list files, summarize candidates, persist memory, write artifacts, record traces, and replay traces. The model-driven `/agent` loop can call tools, consume tool results, propose approved edits, and run allowlisted checks through the same controlled workspace boundary.
 
 ## Main Entry Points
 
@@ -44,6 +44,8 @@ Useful TUI commands:
 
 ```text
 /api              show API gateway configuration
+/api select       interactively select a provider
+/api use <name>   switch provider from the prompt
 /ask <text>       ask the configured model provider
 /agent <task>     run the model-driven coding agent loop
 /run <task>       run the local workspace runtime
@@ -64,15 +66,16 @@ python -m pytest -q
 
 ## API Gateway Configuration
 
-Default mode is `mock`, which never calls the network.
+Provider selection is available inside the TUI with `/api`, `/api select`, and `/api use <provider>`. If `DEEPSEEK_API_KEY` is present and no provider is explicitly configured, the gateway auto-selects DeepSeek. Otherwise it falls back to `mock`, which never calls the network.
 
-DeepSeek:
+DeepSeek auto-detection:
 
 ```powershell
-$env:AGENT_RUNTIME_API_PROVIDER="deepseek"
 $env:DEEPSEEK_API_KEY="your_deepseek_key"
 $env:DEEPSEEK_API_MODEL="deepseek-v4-pro"
 ```
+
+`AGENT_RUNTIME_API_PROVIDER=deepseek` is still accepted as an explicit override, but normal users should not need it.
 
 Generic OpenAI-compatible endpoint:
 
@@ -83,7 +86,31 @@ $env:AGENT_RUNTIME_API_BASE_URL="https://api.openai.com/v1"
 $env:AGENT_RUNTIME_API_MODEL="your_model"
 ```
 
-The gateway uses `/chat/completions`, applies a timeout, retries retryable HTTP/network failures, and redacts API keys in `/api` output.
+The gateway uses `/chat/completions`, applies a timeout, retries retryable HTTP/network failures, wraps timeout errors, and redacts API keys in `/api` output.
+
+## Agent Loop Behavior
+
+`AgentLoop.run(task)` is the model-driven path behind `/agent`.
+
+Supported tools:
+
+- `list_files`: list workspace files through `ToolAdapter`.
+- `read_file`: read a workspace file and cache a file summary in SQLite memory.
+- `search_files`: search file names and file contents.
+- `summarize_trace`: replay and summarize a trace JSONL file.
+- `edit_file`: exact text replacement with diff preview and user approval.
+- `write_file`: create or replace a file with diff preview and user approval.
+- `run_command`: run allowlisted commands only.
+
+The parser accepts the local JSON protocol as well as DeepSeek DSML-style tool calls such as:
+
+```text
+<｜｜DSML｜｜tool_calls>
+{"type":"read_file","args":{"path":"README.md"}}
+</｜｜DSML｜｜tool_calls>
+```
+
+It also supports multiple tool calls in one model response and normalizes absolute workspace paths back to relative paths before tool execution.
 
 ## Runtime Behavior
 
@@ -95,7 +122,7 @@ The gateway uses `/chat/completions`, applies a timeout, retries retryable HTTP/
 
 Each step records trace events under `.agent_runs/traces/` and saves checkpoints under `.agent_runs/checkpoints/`.
 
-The runtime has a useful skeleton, but it does not yet let the model choose tools, inspect errors, edit files, run tests, or iterate from feedback.
+The deterministic runtime is still useful for repeatable experiments. The model-driven `/agent` path is the coding-agent path.
 
 ## Important Constraints
 
@@ -110,17 +137,17 @@ The runtime has a useful skeleton, but it does not yet let the model choose tool
 
 This project is best described as a learning/runtime lab:
 
-- Good for demonstrating agent state, memory, trace, checkpoint, and controlled tool boundaries.
-- Good for showing a model gateway can be plugged into a terminal surface.
-- Not yet a real autonomous coding agent.
+- Good for demonstrating agent state, memory, trace, checkpoint, controlled tool boundaries, and a model-driven tool loop.
+- Good for showing a model gateway can drive repository tools through a terminal surface.
+- Still not a full Claude Code replacement.
 
-The first coding-agent bridge now exists: `/agent` lets the model request tools, continue from tool results, propose file edits for approval, and run allowlisted checks. The remaining major gaps are richer patch application, session persistence, broader repair loops, and a more complete approval/sandbox model.
+The first coding-agent bridge now exists: `/agent` lets the model request tools, continue from tool results, propose file edits for approval, and run allowlisted checks. The remaining major gaps are robust patch application, session persistence, streaming UX, broader repair loops, and a more complete approval/sandbox model.
 
 ## Recommended Next Steps
 
 1. Improve patch tools from exact text replacement to robust unified patch application.
-2. Add an approval layer for broader shell commands.
-3. Add multi-step test failure repair loops.
-4. Feed ContextBuilder and MemoryStore more deeply into each model turn.
-5. Add conversation/session persistence.
-6. Replace heuristic intent routing with model-assisted routing once the gateway is configured.
+2. Add session persistence and `/resume-session`.
+3. Add multi-step test failure repair policies and better stop conditions.
+4. Feed updated ContextBuilder and MemoryStore state into every model turn, not only loop startup.
+5. Add streaming/progress UX for model responses and tool execution.
+6. Add an approval layer for broader shell commands.
