@@ -61,11 +61,12 @@ agent-runtime
 DeepSeek 可以直接使用内置 provider：
 
 ```bash
-$env:AGENT_RUNTIME_API_PROVIDER="deepseek"
 $env:DEEPSEEK_API_KEY="your_deepseek_key"
 agent-runtime
 /ask 用三句话介绍你自己
 ```
+
+如果环境里已经有 `DEEPSEEK_API_KEY`，不需要再设置 `AGENT_RUNTIME_API_PROVIDER`，启动时会自动选择 DeepSeek。
 
 ```bash
 python -m agent_runtime.demo

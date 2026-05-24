@@ -44,6 +44,19 @@ def test_api_gateway_loads_deepseek_env(monkeypatch) -> None:
     assert config.model == DEEPSEEK_DEFAULT_MODEL
 
 
+def test_api_gateway_auto_detects_deepseek_key(monkeypatch) -> None:
+    monkeypatch.delenv("AGENT_RUNTIME_API_PROVIDER", raising=False)
+    monkeypatch.delenv("AGENT_RUNTIME_API_KEY", raising=False)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek")
+
+    config = GatewayConfig.from_env()
+
+    assert config.provider == "deepseek"
+    assert config.api_key == "sk-deepseek"
+    assert config.base_url == DEEPSEEK_BASE_URL
+    assert config.model == DEEPSEEK_DEFAULT_MODEL
+
+
 def test_api_gateway_openai_compatible_payload() -> None:
     captured = {}
 
@@ -91,7 +104,10 @@ def test_api_gateway_openai_compatible_payload() -> None:
     assert captured["payload"]["messages"] == [{"role": "user", "content": "ping"}]
 
 
-def test_tui_ask_uses_api_gateway_mock() -> None:
+def test_tui_ask_uses_api_gateway_mock(monkeypatch) -> None:
+    monkeypatch.delenv("AGENT_RUNTIME_API_PROVIDER", raising=False)
+    monkeypatch.delenv("AGENT_RUNTIME_API_KEY", raising=False)
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     output = StringIO()
     commands = iter(["/api", "/ask hello gateway", "/exit"])
 

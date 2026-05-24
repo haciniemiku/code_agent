@@ -120,7 +120,10 @@ def test_tui_starts_as_prompt_not_menu() -> None:
     assert "1. Run checkpoint/resume demo" not in text
 
 
-def test_tui_routes_chat_without_running_workspace_task() -> None:
+def test_tui_routes_chat_without_running_workspace_task(monkeypatch) -> None:
+    monkeypatch.delenv("AGENT_RUNTIME_API_PROVIDER", raising=False)
+    monkeypatch.delenv("AGENT_RUNTIME_API_KEY", raising=False)
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     output = StringIO()
     commands = iter(["你好", "你在说什么", "/exit"])
 
