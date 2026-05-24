@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from agent_runtime.runtime import AgentRuntime
+from agent_runtime.tui import latest_trace, parse_int, parse_yes_no
 from agent_runtime.tools import ToolBoundaryError
 from agent_runtime.trace_replay import summarize_trace
 from agent_runtime.repo_agent import github_repo_name
@@ -75,3 +76,23 @@ def test_trace_replay_summarizes_events(tmp_path: Path) -> None:
 def test_github_repo_name_parses_https_and_ssh() -> None:
     assert github_repo_name("https://github.com/pallets/itsdangerous.git") == "pallets__itsdangerous"
     assert github_repo_name("git@github.com:pallets/itsdangerous.git") == "pallets__itsdangerous"
+
+
+def test_tui_parses_defaults_and_flags() -> None:
+    assert parse_int("", 5) == 5
+    assert parse_int("3", 5) == 3
+    assert parse_yes_no("", default=True)
+    assert parse_yes_no("yes")
+    assert not parse_yes_no("n")
+
+
+def test_tui_finds_latest_trace(tmp_path: Path) -> None:
+    trace_dir = tmp_path / "traces"
+    trace_dir.mkdir()
+    first = trace_dir / "first.jsonl"
+    second = trace_dir / "second.jsonl"
+    first.write_text("{}\n", encoding="utf-8")
+    second.write_text("{}\n", encoding="utf-8")
+
+    assert latest_trace(trace_dir) == second
+    assert latest_trace(tmp_path / "missing") is None

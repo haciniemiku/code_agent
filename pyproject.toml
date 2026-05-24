@@ -6,6 +6,8 @@ requires-python = ">=3.10"
 dependencies = []
 
 [project.scripts]
+agent-runtime = "agent_runtime.tui:main"
+agent-runtime-tui = "agent_runtime.tui:main"
 agent-runtime-demo = "agent_runtime.demo:main"
 agent-runtime-eval = "agent_runtime.eval_runner:main"
 agent-runtime-trace = "agent_runtime.trace_replay:main"
