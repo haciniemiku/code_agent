@@ -41,11 +41,13 @@ agent-runtime
 /run 分析这个项目
 ```
 
-运行模型驱动的只读 agent loop：
+运行模型驱动的 coding agent loop：
 
 ```bash
 /agent 分析这个项目的 runtime 是怎么工作的
 ```
+
+`/agent` 支持模型调用 `list_files`、`read_file`、`search_files`、`summarize_trace`、`edit_file`、`write_file` 和 `run_command`。写文件前会展示 diff 并要求确认；命令执行只允许 pytest、py_compile、git diff 和 git status 等白名单命令。
 
 模型 API 网关默认是 mock 模式，不会访问外网。要调用 OpenAI-compatible 服务：
 
@@ -120,7 +122,7 @@ python -m pytest -q
 ## 核心模块
 
 - `agent_runtime.models`：run、step、tool call、artifact、checkpoint、agent state 等状态对象。
-- `agent_runtime.agent_loop`：模型驱动的只读 agent loop，让模型通过 JSON 协议请求 `list_files`、`read_file`、`search_files` 和 `summarize_trace` 工具。
+- `agent_runtime.agent_loop`：模型驱动的 coding agent loop，让模型通过 JSON 协议请求读文件、搜索、trace 摘要、安全编辑和白名单测试命令。
 - `agent_runtime.api_gateway`：模型 API 网关，提供 mock 模式和 OpenAI-compatible HTTP 调用，统一配置、超时、重试和响应解析。
 - `agent_runtime.runtime`：runtime 控制层，统一管理 step 推进、工具执行、上下文构造、checkpoint 和 trace。
 - `agent_runtime.context`：分层上下文构造，组合近期对话、任务计划、文件摘要、关键决策和长期记忆。

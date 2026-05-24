@@ -33,21 +33,21 @@
 
 ### 1. 模型没有驱动工具
 
-现在 DeepSeek 只能回答问题，不能决定调用 `list_files`、`read_file`、`write_file` 或 `run_tests`。
+现在 DeepSeek 已经可以通过 `/agent` 决定调用 `list_files`、`read_file`、`search_files`、`summarize_trace`、`edit_file`、`write_file` 和 `run_command`。
 
 目标：让模型输出结构化工具调用，由 runtime 执行，再把结果发回模型。
 
-### 2. 不能真实修改代码
+### 2. 代码修改能力仍然是基础版
 
-现在 runtime 主要读文件、摘要、写报告 artifact，不能像 coding agent 一样修改源文件。
+现在 `/agent` 已经支持 `edit_file` 和 `write_file`，会展示 diff 并请求用户确认。但它还是 exact text replacement / whole-file write 的基础版，不是成熟的 unified patch application，也没有 undo/session 快照。
 
-目标：实现安全的 patch / write 工具，展示 diff，用户确认后写入。
+目标：升级为更稳健的 patch 工具，支持复杂 diff、回滚和更细粒度的审批。
 
-### 3. 没有测试-修复循环
+### 3. 测试-修复循环仍然是基础版
 
-现在不会根据测试失败自动继续分析和修复。
+现在 `/agent` 已经支持 `run_command` 白名单命令，并会把测试输出回灌模型。但还没有专门的 repair policy、失败分类和更长任务的 session resume。
 
-目标：允许 agent 运行测试、读取失败输出、修改代码、再次测试。
+目标：让 agent 能稳定运行测试、读取失败输出、修改代码、再次测试，并在多轮失败中保持清晰状态。
 
 ### 4. 记忆和压缩没有进入模型循环
 
@@ -55,19 +55,22 @@
 
 目标：模型调用前必须通过 ContextBuilder 组装任务、文件摘要、历史决策和 memory。
 
-## 阶段一：实现只读 Model Tool Loop（已完成第一版）
+## 阶段一：实现 Model Tool Loop（已完成）
 
-目标：先让模型可以自主读仓库，但不修改文件。
+目标：让模型可以自主读仓库、提出安全编辑、运行白名单检查命令。
 
 ### 任务
 
 1. 新增 `agent_runtime/agent_loop.py`。（已完成）
 2. 定义工具调用协议。（已完成）
-3. 支持这些只读工具：（已完成第一版）
+3. 支持这些工具：（已完成）
    - `list_files`
    - `read_file`
    - `search_files`
    - `summarize_trace`
+   - `edit_file`
+   - `write_file`
+   - `run_command`
 4. 模型响应支持两种结构：（已完成）
    - final answer
    - tool call
@@ -119,10 +122,12 @@
 
 ### 当前边界
 
-- 只读工具 loop 已经存在。
-- 支持 `list_files`、`read_file`、`search_files`、`summarize_trace`。
+- coding tool loop 已经存在。
+- 支持读文件、搜索、trace 摘要、安全编辑和白名单命令。
 - 支持 memory hit：重复 `read_file` 会复用 SQLite 中的文件摘要。
-- 尚未支持安全编辑、测试运行和用户审批。
+- 写文件前会展示 diff，并通过 TUI 请求用户确认。
+- 命令执行只允许 pytest、py_compile、git diff 和 git status。
+- 仍然没有完整 session resume、复杂 patch application 和长期 repair policy。
 
 ## 阶段二：把记忆和上下文压缩接入 Agent Loop
 
@@ -149,26 +154,25 @@
 - trace 能证明 memory hit。
 - 回答中可以用已有摘要，而不是每次重新读全部文件。
 
-## 阶段三：安全编辑能力
+## 阶段三：安全编辑能力（已完成基础版）
 
 目标：让 agent 可以修改代码，但必须安全、可确认、可回滚。
 
 ### 任务
 
-1. 新增写工具：
-   - `propose_patch`
-   - `apply_patch`
+1. 新增写工具：（已完成基础版）
+   - `edit_file`
    - `write_file`
-2. 所有写操作必须限制在 workspace 内。
-3. 写入前展示 diff。
-4. TUI 询问用户确认：
+2. 所有写操作必须限制在 workspace 内。（已完成）
+3. 写入前展示 diff。（已完成）
+4. TUI 询问用户确认：（已完成）
 
 ```text
 Apply this patch? [y/N]
 ```
 
-5. 记录 edit trace。
-6. 保存修改前快照，用于后续 undo。
+5. 记录 edit trace。（已完成）
+6. 保存修改前快照，用于后续 undo。（待做）
 
 ### 验收标准
 
@@ -179,25 +183,25 @@ Apply this patch? [y/N]
 - `git diff` 能看到精确改动。
 - 用户拒绝时不写文件。
 
-## 阶段四：测试与修复循环
+## 阶段四：测试与修复循环（已完成基础命令工具）
 
 目标：让 agent 能完成真实 coding 任务闭环。
 
 ### 任务
 
-1. 新增受控 shell 工具。
-2. 初始只允许白名单命令：
+1. 新增受控 shell 工具。（已完成基础版）
+2. 初始只允许白名单命令：（已完成）
    - `python -m pytest -q`
    - `python -m py_compile <file>`
    - `git diff`
    - `git status --short`
-3. 捕获：
+3. 捕获：（已完成）
    - exit code
    - stdout
    - stderr
    - duration
-4. 失败输出回灌模型。
-5. 设置最大迭代次数，避免无限循环。
+4. 失败输出回灌模型。（已完成）
+5. 设置最大迭代次数，避免无限循环。（已完成）
 
 ### 验收标准
 

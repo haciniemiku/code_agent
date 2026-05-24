@@ -21,7 +21,7 @@ InputFn = Callable[[str], str]
 
 
 HELP_LINES = [
-    ("/agent <task>", "Run the model-driven read-only agent loop"),
+    ("/agent <task>", "Run the model-driven coding agent loop"),
     ("/ask <text>", "Ask the configured API gateway"),
     ("/api", "Show API gateway configuration"),
     ("/api select", "Choose API provider interactively"),
@@ -360,8 +360,8 @@ class TerminalUI:
             self.write(f"{status_label('empty', 'yellow', self.color_enabled)} /agent needs a task.")
             return
 
-        self.write(f"{status_label('agent', 'yellow', self.color_enabled)} model-driven read-only loop")
-        loop = AgentLoop(Path.cwd(), gateway=self.api_gateway)
+        self.write(f"{status_label('agent', 'yellow', self.color_enabled)} model-driven coding loop")
+        loop = AgentLoop(Path.cwd(), gateway=self.api_gateway, approval_callback=self.approve_agent_edit)
         result = loop.run(task)
         self.write("")
         self.section("Agent completed" if result.completed else "Agent stopped", "green" if result.completed else "yellow")
@@ -370,6 +370,12 @@ class TerminalUI:
         self.write(format_kv("trace", result.trace_path))
         self.write("")
         self.write(result.final_answer)
+
+    def approve_agent_edit(self, path: str, diff: str) -> bool:
+        self.write("")
+        self.section(f"Proposed edit: {path}", "yellow")
+        self.write(diff or "(no diff)")
+        return self.prompt_bool("Apply this edit", False)
 
     def run_demo(self) -> None:
         workspace = self.prompt_path("Workspace", Path.cwd())

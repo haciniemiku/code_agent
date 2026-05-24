@@ -18,7 +18,7 @@ The central idea is to separate the "agent runtime" concerns from the model prov
 ## Main Entry Points
 
 - `agent_runtime.tui`: prompt-driven terminal interface exposed as `agent-runtime`.
-- `agent_runtime.agent_loop`: model-driven read-only tool loop for repository inspection.
+- `agent_runtime.agent_loop`: model-driven coding loop for repository inspection, approved file edits, and allowlisted checks.
 - `agent_runtime.api_gateway`: model API gateway for mock, DeepSeek, and OpenAI-compatible providers.
 - `agent_runtime.runtime`: minimal stateful runtime controller for repository tasks.
 - `agent_runtime.repo_agent`: CLI wrapper for analyzing a local or cloned GitHub repository.
@@ -45,7 +45,7 @@ Useful TUI commands:
 ```text
 /api              show API gateway configuration
 /ask <text>       ask the configured model provider
-/agent <task>     run the model-driven read-only agent loop
+/agent <task>     run the model-driven coding agent loop
 /run <task>       run the local workspace runtime
 /repo             analyze a local repository
 /github           clone and analyze a GitHub repository
@@ -114,13 +114,13 @@ This project is best described as a learning/runtime lab:
 - Good for showing a model gateway can be plugged into a terminal surface.
 - Not yet a real autonomous coding agent.
 
-The first bridge now exists: `/agent` lets the model request read-only tools and continue from tool results. The remaining major gaps are safe file editing, test execution, approval flows, and repair loops.
+The first coding-agent bridge now exists: `/agent` lets the model request tools, continue from tool results, propose file edits for approval, and run allowlisted checks. The remaining major gaps are richer patch application, session persistence, broader repair loops, and a more complete approval/sandbox model.
 
 ## Recommended Next Steps
 
-1. Add safe edit tools with patch previews and user approval.
-2. Add an approval layer for risky writes and shell commands.
-3. Add test-running and error-repair loops.
+1. Improve patch tools from exact text replacement to robust unified patch application.
+2. Add an approval layer for broader shell commands.
+3. Add multi-step test failure repair loops.
 4. Feed ContextBuilder and MemoryStore more deeply into each model turn.
 5. Add conversation/session persistence.
 6. Replace heuristic intent routing with model-assisted routing once the gateway is configured.

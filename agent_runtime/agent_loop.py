@@ -2,9 +2,13 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
+import subprocess
+import sys
+from difflib import unified_diff
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .api_gateway import ApiGateway, GatewayMessage
 from .context import ContextBuilder
@@ -21,13 +25,16 @@ DEFAULT_MAX_TURNS = 8
 
 AGENT_SYSTEM_PROMPT = """You are a repo coding agent.
 
-You can inspect the current workspace using tools. Respond with exactly one JSON object.
+You can inspect and safely modify the current workspace using tools. Respond with exactly one JSON object.
 
 Tool call format:
 {"type":"tool_call","tool":"list_files","args":{"pattern":"**/*.py"}}
 {"type":"tool_call","tool":"read_file","args":{"path":"agent_runtime/runtime.py"}}
 {"type":"tool_call","tool":"search_files","args":{"query":"AgentRuntime"}}
 {"type":"tool_call","tool":"summarize_trace","args":{"path":".agent_runs/traces/run_id.jsonl"}}
+{"type":"tool_call","tool":"edit_file","args":{"path":"README.md","old_text":"before","new_text":"after"}}
+{"type":"tool_call","tool":"write_file","args":{"path":"notes.md","content":"new file content"}}
+{"type":"tool_call","tool":"run_command","args":{"command":"python -m pytest -q"}}
 
 Final answer format:
 {"type":"final","content":"Your concise answer here."}
@@ -35,9 +42,14 @@ Final answer format:
 Rules:
 - Use tools before making claims about repository code.
 - Read only the files needed for the task.
-- Do not request write/edit/shell tools. This loop is read-only.
+- For edits, prefer edit_file with exact old_text from a prior read_file result.
+- Write/edit tools require user approval before changes are applied.
+- Shell commands are allowlisted: pytest, py_compile, git diff, and git status.
 - Keep final answers grounded in tool results.
 """
+
+
+ApprovalCallback = Callable[[str, str], bool]
 
 
 @dataclass(frozen=True)
@@ -58,7 +70,7 @@ class AgentLoopResult:
 
 
 class AgentLoop:
-    """A model-driven, read-only tool loop for repository inspection tasks."""
+    """A model-driven tool loop for repository inspection, safe edits, and checks."""
 
     def __init__(
         self,
@@ -66,6 +78,7 @@ class AgentLoop:
         gateway: ApiGateway | None = None,
         context_budget_chars: int = 6000,
         max_turns: int = DEFAULT_MAX_TURNS,
+        approval_callback: ApprovalCallback | None = None,
     ):
         self.workspace = Path(workspace).resolve()
         self.paths = RuntimePaths.under(self.workspace)
@@ -77,12 +90,13 @@ class AgentLoop:
         self.context = ContextBuilder(self.memory, context_budget_chars)
         self.traces = TraceRecorder(self.paths.traces)
         self.max_turns = max_turns
+        self.approval_callback = approval_callback or deny_approval
 
     def run(self, task: str) -> AgentLoopResult:
         state = AgentState(
             task=task,
             workspace=str(self.workspace),
-            plan=["understand task", "inspect repository with tools", "answer with evidence"],
+            plan=["understand task", "inspect repository with tools", "edit or test if needed", "answer with evidence"],
         )
         context = self.context.build(state)
         self.traces.record(
@@ -230,7 +244,48 @@ class AgentLoop:
                 raise ValueError(f"trace path escapes workspace: {path}")
             return truncate_tool_result(render_summary(summarize_trace(trace_path)))
 
-        raise ValueError(f"unsupported read-only tool: {action.tool}")
+        if action.tool == "edit_file":
+            path = require_arg(action.args, "path")
+            old_text = require_arg(action.args, "old_text")
+            new_text = require_arg(action.args, "new_text", allow_empty=True)
+            current = self.tools.read_file(path).value
+            if old_text not in current:
+                raise ValueError(f"old_text not found in {path}")
+            updated = current.replace(old_text, new_text, 1)
+            diff = make_unified_diff(path, current, updated)
+            self.traces.record(state.run_id, "edit_proposed", {"path": path, "diff": diff[:4000]})
+            if not self.approval_callback(path, diff):
+                self.traces.record(state.run_id, "edit_rejected", {"path": path})
+                return f"Edit rejected by user for {path}.\n{diff}"
+            result = self.tools.replace_text(path, old_text, new_text)
+            summary = summarize_file(path, updated)
+            self.memory.put(f"file:{path}", "file_summary", {"path": path, "summary": summary}, run_id=state.run_id)
+            self.traces.record(state.run_id, "edit_applied", {"path": path, "summary": result.summary})
+            return f"Edit applied to {path}.\n{diff}"
+
+        if action.tool == "write_file":
+            path = require_arg(action.args, "path")
+            content = require_arg(action.args, "content", allow_empty=True)
+            try:
+                current = self.tools.read_file(path).value
+            except Exception:  # noqa: BLE001 - new file diff.
+                current = ""
+            diff = make_unified_diff(path, current, content)
+            self.traces.record(state.run_id, "edit_proposed", {"path": path, "diff": diff[:4000]})
+            if not self.approval_callback(path, diff):
+                self.traces.record(state.run_id, "edit_rejected", {"path": path})
+                return f"Write rejected by user for {path}.\n{diff}"
+            result = self.tools.write_file(path, content)
+            summary = summarize_file(path, content)
+            self.memory.put(f"file:{path}", "file_summary", {"path": path, "summary": summary}, run_id=state.run_id)
+            self.traces.record(state.run_id, "edit_applied", {"path": path, "summary": result.summary})
+            return f"Write applied to {path}.\n{diff}"
+
+        if action.tool == "run_command":
+            command = require_arg(action.args, "command")
+            return truncate_tool_result(run_allowlisted_command(command, self.workspace))
+
+        raise ValueError(f"unsupported tool: {action.tool}")
 
 
 def parse_model_action(content: str) -> ModelAction:
@@ -267,11 +322,13 @@ def extract_json_object(content: str) -> dict[str, Any] | None:
     return None
 
 
-def require_arg(args: dict[str, Any], name: str) -> str:
+def require_arg(args: dict[str, Any], name: str, allow_empty: bool = False) -> str:
     value = args.get(name)
-    if not isinstance(value, str) or not value.strip():
+    if not isinstance(value, str):
         raise ValueError(f"missing required tool arg: {name}")
-    return value.strip()
+    if not allow_empty and not value.strip():
+        raise ValueError(f"missing required tool arg: {name}")
+    return value if allow_empty else value.strip()
 
 
 def truncate_tool_result(value: str, limit: int = MAX_TOOL_RESULT_CHARS) -> str:
@@ -284,3 +341,74 @@ def summarize_file(path: str, content: str) -> str:
     lines = [line.strip() for line in content.splitlines() if line.strip()]
     head = " ".join(lines[:5]) or "empty file"
     return f"{path} contains {len(lines)} non-empty lines. Head: {head[:320]}"
+
+
+def deny_approval(path: str, diff: str) -> bool:
+    return False
+
+
+def make_unified_diff(path: str, old: str, new: str) -> str:
+    old_lines = old.splitlines(keepends=True)
+    new_lines = new.splitlines(keepends=True)
+    return "".join(
+        unified_diff(
+            old_lines,
+            new_lines,
+            fromfile=f"a/{path}",
+            tofile=f"b/{path}",
+            lineterm="",
+        )
+    )
+
+
+def run_allowlisted_command(command: str, workspace: Path) -> str:
+    args = shlex.split(command)
+    if not args:
+        raise ValueError("empty command")
+
+    executable_args = normalize_command_args(args)
+    if not is_allowed_command(args, workspace):
+        raise ValueError(f"command is not allowlisted: {command}")
+
+    completed = subprocess.run(
+        executable_args,
+        cwd=workspace,
+        text=True,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    return "\n".join(
+        [
+            f"command: {command}",
+            f"exit_code: {completed.returncode}",
+            "stdout:",
+            completed.stdout.strip(),
+            "stderr:",
+            completed.stderr.strip(),
+        ]
+    )
+
+
+def normalize_command_args(args: list[str]) -> list[str]:
+    if args[:2] == ["python", "-m"]:
+        return [sys.executable, *args[1:]]
+    return args
+
+
+def is_allowed_command(args: list[str], workspace: Path) -> bool:
+    if args[:3] == ["python", "-m", "pytest"]:
+        return True
+    if args[:3] == ["python", "-m", "py_compile"]:
+        for item in args[3:]:
+            if item.startswith("-"):
+                continue
+            target = (workspace / item).resolve()
+            if not target.is_relative_to(workspace):
+                return False
+        return len(args) >= 4
+    if args == ["git", "diff"]:
+        return True
+    if args in (["git", "status"], ["git", "status", "--short"]):
+        return True
+    return False

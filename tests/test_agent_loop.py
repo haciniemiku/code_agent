@@ -4,7 +4,7 @@ import json
 from io import StringIO
 from pathlib import Path
 
-from agent_runtime.agent_loop import AgentLoop, parse_model_action
+from agent_runtime.agent_loop import AgentLoop, parse_model_action, run_allowlisted_command
 from agent_runtime.api_gateway import GatewayConfig, GatewayMessage, GatewayResponse
 from agent_runtime.trace_replay import summarize_trace
 from agent_runtime.tui import TerminalUI
@@ -102,6 +102,111 @@ def test_tui_agent_command_uses_agent_loop(tmp_path: Path, monkeypatch) -> None:
     ui.run()
 
     text = output.getvalue()
-    assert "model-driven read-only loop" in text
+    assert "model-driven coding loop" in text
     assert "Agent completed" in text
     assert "Found README.md." in text
+
+
+def test_agent_loop_applies_approved_edit(tmp_path: Path) -> None:
+    target = tmp_path / "README.md"
+    target.write_text("# Demo\nold line\n", encoding="utf-8")
+    gateway = ScriptedGateway(
+        [
+            json.dumps(
+                {
+                    "type": "tool_call",
+                    "tool": "edit_file",
+                    "args": {"path": "README.md", "old_text": "old line", "new_text": "new line"},
+                }
+            ),
+            json.dumps({"type": "final", "content": "updated README"}),
+        ]
+    )
+
+    result = AgentLoop(tmp_path, gateway=gateway, approval_callback=lambda path, diff: True).run("update README")
+
+    assert result.completed
+    assert target.read_text(encoding="utf-8") == "# Demo\nnew line\n"
+    assert result.tool_calls[0]["tool"] == "edit_file"
+    assert "Edit applied" in result.tool_calls[0]["result"]
+
+    summary = summarize_trace(Path(result.trace_path))
+    assert summary["event_types"]["edit_proposed"] == 1
+    assert summary["event_types"]["edit_applied"] == 1
+
+
+def test_agent_loop_rejects_unapproved_edit(tmp_path: Path) -> None:
+    target = tmp_path / "README.md"
+    target.write_text("# Demo\nold line\n", encoding="utf-8")
+    gateway = ScriptedGateway(
+        [
+            json.dumps(
+                {
+                    "type": "tool_call",
+                    "tool": "edit_file",
+                    "args": {"path": "README.md", "old_text": "old line", "new_text": "new line"},
+                }
+            ),
+            json.dumps({"type": "final", "content": "edit was rejected"}),
+        ]
+    )
+
+    result = AgentLoop(tmp_path, gateway=gateway, approval_callback=lambda path, diff: False).run("update README")
+
+    assert target.read_text(encoding="utf-8") == "# Demo\nold line\n"
+    assert "Edit rejected" in result.tool_calls[0]["result"]
+
+    summary = summarize_trace(Path(result.trace_path))
+    assert summary["event_types"]["edit_rejected"] == 1
+
+
+def test_agent_loop_runs_allowlisted_command(tmp_path: Path) -> None:
+    (tmp_path / "test_sample.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+    gateway = ScriptedGateway(
+        [
+            json.dumps({"type": "tool_call", "tool": "run_command", "args": {"command": "python -m pytest -q"}}),
+            json.dumps({"type": "final", "content": "tests pass"}),
+        ]
+    )
+
+    result = AgentLoop(tmp_path, gateway=gateway).run("run tests")
+
+    assert "exit_code: 0" in result.tool_calls[0]["result"]
+    assert result.final_answer == "tests pass"
+
+
+def test_agent_loop_blocks_unallowlisted_command(tmp_path: Path) -> None:
+    try:
+        run_allowlisted_command("python -c \"print('no')\"", tmp_path)
+    except ValueError as exc:
+        assert "not allowlisted" in str(exc)
+    else:
+        raise AssertionError("command should have been blocked")
+
+
+def test_tui_agent_edit_confirmation(tmp_path: Path, monkeypatch) -> None:
+    target = tmp_path / "README.md"
+    target.write_text("# Demo\nold line\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    output = StringIO()
+    commands = iter(["/agent update README", "y", "/exit"])
+
+    ui = TerminalUI(input_fn=lambda prompt: next(commands), output=output)
+    ui.api_gateway = ScriptedGateway(
+        [
+            json.dumps(
+                {
+                    "type": "tool_call",
+                    "tool": "edit_file",
+                    "args": {"path": "README.md", "old_text": "old line", "new_text": "new line"},
+                }
+            ),
+            json.dumps({"type": "final", "content": "done"}),
+        ]
+    )
+    ui.run()
+
+    assert target.read_text(encoding="utf-8") == "# Demo\nnew line\n"
+    text = output.getvalue()
+    assert "Proposed edit: README.md" in text
+    assert "Agent completed" in text
