@@ -4,7 +4,15 @@ from io import StringIO
 from pathlib import Path
 
 from agent_runtime.runtime import AgentRuntime
-from agent_runtime.tui import TerminalUI, latest_trace, parse_int, parse_yes_no
+from agent_runtime.tui import (
+    TerminalUI,
+    is_capability_question,
+    is_small_talk,
+    latest_trace,
+    looks_like_workspace_task,
+    parse_int,
+    parse_yes_no,
+)
 from agent_runtime.tools import ToolBoundaryError
 from agent_runtime.trace_replay import summarize_trace
 from agent_runtime.repo_agent import github_repo_name
@@ -107,5 +115,27 @@ def test_tui_starts_as_prompt_not_menu() -> None:
 
     text = output.getvalue()
     assert "agent-runtime>" not in text
-    assert "Type a task, or /help" in text
+    assert "Prompt-driven repo agent runtime" in text
+    assert "Use /ask for model calls" in text
     assert "1. Run checkpoint/resume demo" not in text
+
+
+def test_tui_routes_chat_without_running_workspace_task() -> None:
+    output = StringIO()
+    commands = iter(["你好", "你在说什么", "/exit"])
+
+    TerminalUI(input_fn=lambda prompt: next(commands), output=output).run()
+
+    text = output.getvalue()
+    assert "API gateway is in mock mode" in text
+    assert "把普通聊天当成仓库任务跑" not in text
+    assert "[running] task" not in text
+
+
+def test_tui_intent_helpers_separate_chat_from_tasks() -> None:
+    assert is_small_talk("你好")
+    assert is_capability_question("你在说什么")
+    assert not looks_like_workspace_task("你好")
+    assert not looks_like_workspace_task("你在说什么")
+    assert looks_like_workspace_task("分析这个项目")
+    assert looks_like_workspace_task("/run summarize this repo")

@@ -1,0 +1,126 @@
+# AGENTS.md
+
+## Project Summary
+
+This repository is a local experiment for a repo-oriented agent runtime. It is not a full Claude Code replacement. The project explores the engineering layers behind long-running coding agents:
+
+- runtime state management for multi-step tasks
+- context construction and compression
+- structured memory reuse across follow-up runs
+- checkpoint and resume
+- JSONL run tracing
+- controlled file-system tools
+- a terminal interface
+- a lightweight model API gateway
+
+The central idea is to separate the "agent runtime" concerns from the model provider. The runtime can list files, read candidate source files, summarize them, persist memory, write artifacts, record traces, and replay traces. The API gateway can call mock, DeepSeek, or OpenAI-compatible chat-completion endpoints, but the runtime itself is still mostly deterministic and rule-driven.
+
+## Main Entry Points
+
+- `agent_runtime.tui`: prompt-driven terminal interface exposed as `agent-runtime`.
+- `agent_runtime.agent_loop`: model-driven read-only tool loop for repository inspection.
+- `agent_runtime.api_gateway`: model API gateway for mock, DeepSeek, and OpenAI-compatible providers.
+- `agent_runtime.runtime`: minimal stateful runtime controller for repository tasks.
+- `agent_runtime.repo_agent`: CLI wrapper for analyzing a local or cloned GitHub repository.
+- `agent_runtime.eval_runner`: regression experiments for context compression, memory reuse, resume, and tool boundaries.
+- `agent_runtime.trace_replay`: JSONL trace summarizer.
+- `agent_runtime.tools`: controlled file-system tool adapter.
+
+## Commands
+
+Install the local command:
+
+```bash
+python -m pip install -e .
+```
+
+Start the terminal UI:
+
+```bash
+agent-runtime
+```
+
+Useful TUI commands:
+
+```text
+/api              show API gateway configuration
+/ask <text>       ask the configured model provider
+/agent <task>     run the model-driven read-only agent loop
+/run <task>       run the local workspace runtime
+/repo             analyze a local repository
+/github           clone and analyze a GitHub repository
+/trace            replay a trace file
+/traces           list recent trace files
+/eval             run regression experiments
+/help             show command help
+/exit             quit
+```
+
+Run tests:
+
+```bash
+python -m pytest -q
+```
+
+## API Gateway Configuration
+
+Default mode is `mock`, which never calls the network.
+
+DeepSeek:
+
+```powershell
+$env:AGENT_RUNTIME_API_PROVIDER="deepseek"
+$env:DEEPSEEK_API_KEY="your_deepseek_key"
+$env:DEEPSEEK_API_MODEL="deepseek-v4-pro"
+```
+
+Generic OpenAI-compatible endpoint:
+
+```powershell
+$env:AGENT_RUNTIME_API_PROVIDER="openai-compatible"
+$env:AGENT_RUNTIME_API_KEY="your_api_key"
+$env:AGENT_RUNTIME_API_BASE_URL="https://api.openai.com/v1"
+$env:AGENT_RUNTIME_API_MODEL="your_model"
+```
+
+The gateway uses `/chat/completions`, applies a timeout, retries retryable HTTP/network failures, and redacts API keys in `/api` output.
+
+## Runtime Behavior
+
+`AgentRuntime.start(task)` currently follows a fixed three-step plan:
+
+1. List files in the workspace and identify candidate source/docs/config files.
+2. Read and summarize candidates, using SQLite memory to skip files already summarized.
+3. Write a markdown artifact under `artifacts/runtime_report.md`.
+
+Each step records trace events under `.agent_runs/traces/` and saves checkpoints under `.agent_runs/checkpoints/`.
+
+The runtime has a useful skeleton, but it does not yet let the model choose tools, inspect errors, edit files, run tests, or iterate from feedback.
+
+## Important Constraints
+
+- Do not commit API keys or generated secrets.
+- Do not commit `.agent_runs/`, `*.egg-info/`, local clone directories, or transient artifacts.
+- The workspace may contain user changes. Do not revert user edits unless explicitly asked.
+- `docs/resume_bullets.tex` is a user-facing resume artifact and may be dirty during development.
+- Prefer small, focused changes with tests.
+- Keep dependencies minimal unless a feature clearly needs one.
+
+## Current Product Boundary
+
+This project is best described as a learning/runtime lab:
+
+- Good for demonstrating agent state, memory, trace, checkpoint, and controlled tool boundaries.
+- Good for showing a model gateway can be plugged into a terminal surface.
+- Not yet a real autonomous coding agent.
+
+The first bridge now exists: `/agent` lets the model request read-only tools and continue from tool results. The remaining major gaps are safe file editing, test execution, approval flows, and repair loops.
+
+## Recommended Next Steps
+
+1. Add safe edit tools with patch previews and user approval.
+2. Add an approval layer for risky writes and shell commands.
+3. Add test-running and error-repair loops.
+4. Feed ContextBuilder and MemoryStore more deeply into each model turn.
+5. Add conversation/session persistence.
+6. Replace heuristic intent routing with model-assisted routing once the gateway is configured.

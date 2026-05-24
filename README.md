@@ -35,6 +35,38 @@ pip install -e .
 agent-runtime
 ```
 
+进入后可以直接闲聊，执行仓库任务时推荐显式使用：
+
+```bash
+/run 分析这个项目
+```
+
+运行模型驱动的只读 agent loop：
+
+```bash
+/agent 分析这个项目的 runtime 是怎么工作的
+```
+
+模型 API 网关默认是 mock 模式，不会访问外网。要调用 OpenAI-compatible 服务：
+
+```bash
+$env:AGENT_RUNTIME_API_PROVIDER="openai-compatible"
+$env:AGENT_RUNTIME_API_KEY="your_api_key"
+$env:AGENT_RUNTIME_API_BASE_URL="https://api.openai.com/v1"
+$env:AGENT_RUNTIME_API_MODEL="your_model"
+agent-runtime
+/ask 解释这个项目的架构
+```
+
+DeepSeek 可以直接使用内置 provider：
+
+```bash
+$env:AGENT_RUNTIME_API_PROVIDER="deepseek"
+$env:DEEPSEEK_API_KEY="your_deepseek_key"
+agent-runtime
+/ask 用三句话介绍你自己
+```
+
 ```bash
 python -m agent_runtime.demo
 python -m agent_runtime.eval_runner --trials 5 --output-dir artifacts
@@ -79,13 +111,15 @@ python -m pytest -q
 ## 核心模块
 
 - `agent_runtime.models`：run、step、tool call、artifact、checkpoint、agent state 等状态对象。
+- `agent_runtime.agent_loop`：模型驱动的只读 agent loop，让模型通过 JSON 协议请求 `list_files`、`read_file`、`search_files` 和 `summarize_trace` 工具。
+- `agent_runtime.api_gateway`：模型 API 网关，提供 mock 模式和 OpenAI-compatible HTTP 调用，统一配置、超时、重试和响应解析。
 - `agent_runtime.runtime`：runtime 控制层，统一管理 step 推进、工具执行、上下文构造、checkpoint 和 trace。
 - `agent_runtime.context`：分层上下文构造，组合近期对话、任务计划、文件摘要、关键决策和长期记忆。
 - `agent_runtime.memory`：SQLite memory store，保存文件摘要、工具结果、关键决策和 follow-up 可复用状态。
 - `agent_runtime.checkpoint`：checkpoint / resume 持久化与 workspace fingerprint。
 - `agent_runtime.tools`：tool adapter，把文件系统能力封装成受控工具，并阻断 workspace 越界访问。
 - `agent_runtime.repo_agent`：Repo Agent 入口，支持本地 repo 路径和 GitHub URL shallow clone。
-- `agent_runtime.tui`：对话式终端入口，支持直接输入任务，并通过 slash commands 触发 demo、回归实验、真实仓库分析和 trace 回放。
+- `agent_runtime.tui`：对话式终端入口，支持闲聊识别，并通过 `/run` 和 slash commands 触发 workspace 任务、demo、回归实验、真实仓库分析和 trace 回放。
 - `agent_runtime.trace_replay`：读取 JSONL trace，统计事件、工具调用、memory hit 和 context build 指标。
 - `agent_runtime.eval_runner`：多场景回归实验，覆盖上下文压缩、记忆复用、中断恢复、workspace drift 和工具边界。
 

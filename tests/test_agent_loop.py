@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import json
+from io import StringIO
+from pathlib import Path
+
+from agent_runtime.agent_loop import AgentLoop, parse_model_action
+from agent_runtime.api_gateway import GatewayConfig, GatewayMessage, GatewayResponse
+from agent_runtime.trace_replay import summarize_trace
+from agent_runtime.tui import TerminalUI
+
+
+class ScriptedGateway:
+    def __init__(self, responses: list[str]):
+        self.responses = responses
+        self.calls: list[list[GatewayMessage]] = []
+        self.config = GatewayConfig(provider="mock", model="scripted")
+
+    def complete(self, messages: list[GatewayMessage]) -> GatewayResponse:
+        self.calls.append(list(messages))
+        content = self.responses.pop(0)
+        return GatewayResponse(provider="mock", model="scripted", content=content, raw={})
+
+    def ask(self, prompt: str) -> GatewayResponse:
+        return GatewayResponse(provider="mock", model="scripted", content=f"asked: {prompt}", raw={})
+
+
+def test_parse_model_action_reads_fenced_tool_call() -> None:
+    action = parse_model_action(
+        """
+        ```json
+        {"type":"tool_call","tool":"read_file","args":{"path":"README.md"}}
+        ```
+        """
+    )
+
+    assert action.type == "tool_call"
+    assert action.tool == "read_file"
+    assert action.args == {"path": "README.md"}
+
+
+def test_agent_loop_runs_model_driven_tools(tmp_path: Path) -> None:
+    (tmp_path / "README.md").write_text("# Demo\n\nHello runtime.\n", encoding="utf-8")
+    gateway = ScriptedGateway(
+        [
+            json.dumps({"type": "tool_call", "tool": "list_files", "args": {"pattern": "**/*.md"}}),
+            json.dumps({"type": "tool_call", "tool": "read_file", "args": {"path": "README.md"}}),
+            json.dumps({"type": "final", "content": "README says this is Demo."}),
+        ]
+    )
+
+    result = AgentLoop(tmp_path, gateway=gateway).run("summarize docs")
+
+    assert result.completed
+    assert result.final_answer == "README says this is Demo."
+    assert [item["tool"] for item in result.tool_calls] == ["list_files", "read_file"]
+    assert (tmp_path / ".agent_runs" / "memory.sqlite3").exists()
+
+    summary = summarize_trace(Path(result.trace_path))
+    assert summary["event_types"]["model_request"] == 3
+    assert summary["event_types"]["tool_requested"] == 2
+    assert summary["event_types"]["tool_completed"] == 2
+    assert summary["event_types"]["final_answer"] == 1
+
+
+def test_agent_loop_reuses_memory_for_file_reads(tmp_path: Path) -> None:
+    (tmp_path / "README.md").write_text("# Demo\n\nHello runtime.\n", encoding="utf-8")
+    first_gateway = ScriptedGateway(
+        [
+            json.dumps({"type": "tool_call", "tool": "read_file", "args": {"path": "README.md"}}),
+            json.dumps({"type": "final", "content": "done"}),
+        ]
+    )
+    AgentLoop(tmp_path, gateway=first_gateway).run("read README")
+
+    second_gateway = ScriptedGateway(
+        [
+            json.dumps({"type": "tool_call", "tool": "read_file", "args": {"path": "README.md"}}),
+            json.dumps({"type": "final", "content": "used memory"}),
+        ]
+    )
+    result = AgentLoop(tmp_path, gateway=second_gateway).run("read README again")
+
+    assert "[memory hit]" in result.tool_calls[0]["result"]
+    summary = summarize_trace(Path(result.trace_path))
+    assert summary["memory_hits"] == 1
+
+
+def test_tui_agent_command_uses_agent_loop(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / "README.md").write_text("# Demo\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    output = StringIO()
+    commands = iter(["/agent summarize docs", "/exit"])
+
+    ui = TerminalUI(input_fn=lambda prompt: next(commands), output=output)
+    ui.api_gateway = ScriptedGateway(
+        [
+            json.dumps({"type": "tool_call", "tool": "list_files", "args": {"pattern": "**/*.md"}}),
+            json.dumps({"type": "final", "content": "Found README.md."}),
+        ]
+    )
+    ui.run()
+
+    text = output.getvalue()
+    assert "model-driven read-only loop" in text
+    assert "Agent completed" in text
+    assert "Found README.md." in text
