@@ -25,7 +25,7 @@ DEFAULT_MAX_TURNS = 8
 
 AGENT_SYSTEM_PROMPT = """You are a repo coding agent.
 
-You can inspect and safely modify the current workspace using tools. Respond with exactly one JSON object.
+You can inspect and safely modify the current workspace using tools. Prefer exactly one JSON object per response.
 
 Tool call format:
 {"type":"tool_call","tool":"list_files","args":{"pattern":"**/*.py"}}
@@ -141,7 +141,8 @@ class AgentLoop:
             )
             messages.append(GatewayMessage(role="assistant", content=response.content))
 
-            action = parse_model_action(response.content)
+            actions = parse_model_actions(response.content)
+            action = actions[0]
             if action.type == "final":
                 answer = action.content or response.content
                 self.traces.record(state.run_id, "final_answer", {"turn": turn, "content": answer[:2000]})
@@ -164,25 +165,29 @@ class AgentLoop:
                     completed=True,
                 )
 
-            self.traces.record(
-                state.run_id,
-                "tool_requested",
-                {"turn": turn, "tool": action.tool, "args": action.args},
-            )
-            result = self.execute_tool(action, state)
-            tool_calls.append({"tool": action.tool, "args": action.args, "result": result[:1000]})
-            self.traces.record(
-                state.run_id,
-                "tool_completed",
-                {"turn": turn, "tool": action.tool, "args": action.args, "result": result[:2000]},
-            )
+            tool_results = []
+            for action in actions:
+                if action.type != "tool_call":
+                    continue
+                self.traces.record(
+                    state.run_id,
+                    "tool_requested",
+                    {"turn": turn, "tool": action.tool, "args": action.args},
+                )
+                result = self.execute_tool(action, state)
+                tool_calls.append({"tool": action.tool, "args": action.args, "result": result[:1000]})
+                tool_results.append(f"tool={action.tool}\nargs={json.dumps(action.args, ensure_ascii=False)}\nresult:\n{result}")
+                self.traces.record(
+                    state.run_id,
+                    "tool_completed",
+                    {"turn": turn, "tool": action.tool, "args": action.args, "result": result[:2000]},
+                )
             messages.append(
                 GatewayMessage(
                     role="user",
                     content=(
-                        "Tool result. Continue with another tool_call or final JSON answer.\n\n"
-                        f"tool={action.tool}\n"
-                        f"result:\n{result}"
+                        "Tool results. Continue with another tool_call or final JSON answer.\n\n"
+                        + "\n\n---\n\n".join(tool_results)
                     ),
                 )
             )
@@ -289,9 +294,17 @@ class AgentLoop:
 
 
 def parse_model_action(content: str) -> ModelAction:
-    data = extract_json_object(content)
-    if data is None:
-        return ModelAction(type="final", content=content)
+    return parse_model_actions(content)[0]
+
+
+def parse_model_actions(content: str) -> list[ModelAction]:
+    objects = extract_json_objects(content)
+    if not objects:
+        return [ModelAction(type="final", content=content)]
+    return [model_action_from_data(item, content) for item in objects]
+
+
+def model_action_from_data(data: dict[str, Any], fallback_content: str) -> ModelAction:
     action_type = str(data.get("type") or "final")
     if action_type == "tool_call":
         return ModelAction(
@@ -299,27 +312,64 @@ def parse_model_action(content: str) -> ModelAction:
             tool=str(data.get("tool") or ""),
             args=data.get("args") if isinstance(data.get("args"), dict) else {},
         )
-    return ModelAction(type="final", content=str(data.get("content") or content))
+    return ModelAction(type="final", content=str(data.get("content") or fallback_content))
 
 
 def extract_json_object(content: str) -> dict[str, Any] | None:
-    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", content, flags=re.DOTALL | re.IGNORECASE)
-    candidates = [fenced.group(1)] if fenced else []
-    stripped = content.strip()
-    if stripped.startswith("{") and stripped.endswith("}"):
-        candidates.append(stripped)
-    object_match = re.search(r"(\{.*\})", content, flags=re.DOTALL)
-    if object_match:
-        candidates.append(object_match.group(1))
+    objects = extract_json_objects(content)
+    return objects[0] if objects else None
 
+
+def extract_json_objects(content: str) -> list[dict[str, Any]]:
+    candidates = []
+    candidates.extend(
+        match.group(1)
+        for match in re.finditer(r"```(?:json)?\s*(\{.*?\})\s*```", content, flags=re.DOTALL | re.IGNORECASE)
+    )
+    candidates.extend(iter_json_object_strings(content))
+    objects = []
+    seen = set()
     for candidate in candidates:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
         try:
             data = json.loads(candidate)
         except json.JSONDecodeError:
             continue
         if isinstance(data, dict):
-            return data
-    return None
+            objects.append(data)
+    return objects
+
+
+def iter_json_object_strings(content: str) -> list[str]:
+    objects = []
+    depth = 0
+    start = None
+    in_string = False
+    escape = False
+    for index, char in enumerate(content):
+        if in_string:
+            if escape:
+                escape = False
+            elif char == "\\":
+                escape = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+            continue
+        if char == "{":
+            if depth == 0:
+                start = index
+            depth += 1
+        elif char == "}" and depth:
+            depth -= 1
+            if depth == 0 and start is not None:
+                objects.append(content[start : index + 1])
+                start = None
+    return objects
 
 
 def require_arg(args: dict[str, Any], name: str, allow_empty: bool = False) -> str:

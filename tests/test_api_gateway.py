@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import socket
 from io import StringIO
 
 from agent_runtime.api_gateway import (
@@ -120,6 +121,31 @@ def test_api_gateway_openai_compatible_payload() -> None:
     assert captured["headers"]["Authorization"] == "Bearer sk-test"
     assert captured["payload"]["model"] == "test-model"
     assert captured["payload"]["messages"] == [{"role": "user", "content": "ping"}]
+
+
+def test_api_gateway_wraps_timeout_error() -> None:
+    def timeout_opener(request, timeout):
+        raise socket.timeout("read operation timed out")
+
+    gateway = ApiGateway(
+        GatewayConfig(
+            provider="openai-compatible",
+            api_key="sk-test",
+            base_url="https://example.test/v1",
+            model="test-model",
+            timeout_seconds=1,
+            max_retries=0,
+        ),
+        opener=timeout_opener,
+        sleeper=lambda seconds: None,
+    )
+
+    try:
+        gateway.complete([GatewayMessage(role="user", content="ping")])
+    except RuntimeError as exc:
+        assert "timed out" in str(exc)
+    else:
+        raise AssertionError("timeout should be wrapped")
 
 
 def test_tui_ask_uses_api_gateway_mock(monkeypatch) -> None:

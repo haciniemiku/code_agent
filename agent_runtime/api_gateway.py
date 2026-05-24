@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -9,7 +10,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 
-DEFAULT_TIMEOUT_SECONDS = 30.0
+DEFAULT_TIMEOUT_SECONDS = 60.0
 DEFAULT_RETRIES = 2
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 DEEPSEEK_DEFAULT_MODEL = "deepseek-v4-pro"
@@ -181,6 +182,10 @@ class ApiGateway:
                 last_error = exc
                 if attempt >= self.config.max_retries:
                     raise RuntimeError(f"API request failed: {exc.reason}") from exc
+            except (TimeoutError, socket.timeout) as exc:
+                last_error = exc
+                if attempt >= self.config.max_retries:
+                    raise RuntimeError(f"API request timed out after {self.config.timeout_seconds}s") from exc
 
             self.sleeper(min(2**attempt, 4))
 

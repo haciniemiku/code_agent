@@ -4,7 +4,7 @@ import json
 from io import StringIO
 from pathlib import Path
 
-from agent_runtime.agent_loop import AgentLoop, parse_model_action, run_allowlisted_command
+from agent_runtime.agent_loop import AgentLoop, parse_model_action, parse_model_actions, run_allowlisted_command
 from agent_runtime.api_gateway import GatewayConfig, GatewayMessage, GatewayResponse
 from agent_runtime.trace_replay import summarize_trace
 from agent_runtime.tui import TerminalUI
@@ -39,6 +39,21 @@ def test_parse_model_action_reads_fenced_tool_call() -> None:
     assert action.args == {"path": "README.md"}
 
 
+def test_parse_model_actions_reads_multiple_json_objects() -> None:
+    actions = parse_model_actions(
+        "\n".join(
+            [
+                '{"type":"tool_call","tool":"read_file","args":{"path":"AGENTS.md"}}',
+                '{"type":"tool_call","tool":"read_file","args":{"path":"README.md"}}',
+                '{"type":"tool_call","tool":"read_file","args":{"path":"plan.md"}}',
+            ]
+        )
+    )
+
+    assert [action.tool for action in actions] == ["read_file", "read_file", "read_file"]
+    assert [action.args["path"] for action in actions] == ["AGENTS.md", "README.md", "plan.md"]
+
+
 def test_agent_loop_runs_model_driven_tools(tmp_path: Path) -> None:
     (tmp_path / "README.md").write_text("# Demo\n\nHello runtime.\n", encoding="utf-8")
     gateway = ScriptedGateway(
@@ -61,6 +76,30 @@ def test_agent_loop_runs_model_driven_tools(tmp_path: Path) -> None:
     assert summary["event_types"]["tool_requested"] == 2
     assert summary["event_types"]["tool_completed"] == 2
     assert summary["event_types"]["final_answer"] == 1
+
+
+def test_agent_loop_executes_multiple_tool_calls_from_one_response(tmp_path: Path) -> None:
+    (tmp_path / "AGENTS.md").write_text("# Agents\n", encoding="utf-8")
+    (tmp_path / "README.md").write_text("# Readme\n", encoding="utf-8")
+    gateway = ScriptedGateway(
+        [
+            "\n".join(
+                [
+                    '{"type":"tool_call","tool":"read_file","args":{"path":"AGENTS.md"}}',
+                    '{"type":"tool_call","tool":"read_file","args":{"path":"README.md"}}',
+                ]
+            ),
+            json.dumps({"type": "final", "content": "read both files"}),
+        ]
+    )
+
+    result = AgentLoop(tmp_path, gateway=gateway).run("read project docs")
+
+    assert result.final_answer == "read both files"
+    assert [item["args"]["path"] for item in result.tool_calls] == ["AGENTS.md", "README.md"]
+    summary = summarize_trace(Path(result.trace_path))
+    assert summary["event_types"]["tool_requested"] == 2
+    assert summary["event_types"]["tool_completed"] == 2
 
 
 def test_agent_loop_reuses_memory_for_file_reads(tmp_path: Path) -> None:
