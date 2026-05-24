@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from io import StringIO
 from pathlib import Path
 
 from agent_runtime.runtime import AgentRuntime
-from agent_runtime.tui import latest_trace, parse_int, parse_yes_no
+from agent_runtime.tui import TerminalUI, latest_trace, parse_int, parse_yes_no
 from agent_runtime.tools import ToolBoundaryError
 from agent_runtime.trace_replay import summarize_trace
 from agent_runtime.repo_agent import github_repo_name
@@ -96,3 +97,15 @@ def test_tui_finds_latest_trace(tmp_path: Path) -> None:
 
     assert latest_trace(trace_dir) == second
     assert latest_trace(tmp_path / "missing") is None
+
+
+def test_tui_starts_as_prompt_not_menu() -> None:
+    output = StringIO()
+    commands = iter(["/exit"])
+
+    TerminalUI(input_fn=lambda prompt: next(commands), output=output).run()
+
+    text = output.getvalue()
+    assert "agent-runtime>" not in text
+    assert "Type a task, or /help" in text
+    assert "1. Run checkpoint/resume demo" not in text

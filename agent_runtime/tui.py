@@ -17,14 +17,18 @@ from .trace_replay import render_summary, summarize_trace
 InputFn = Callable[[str], str]
 
 
-MENU_OPTIONS = [
-    ("1", "Run checkpoint/resume demo"),
-    ("2", "Run regression experiments"),
-    ("3", "Analyze a local repository"),
-    ("4", "Clone and analyze a GitHub repository"),
-    ("5", "Replay a trace file"),
-    ("6", "List recent trace files"),
-    ("q", "Quit"),
+HELP_LINES = [
+    "Commands:",
+    "  /demo          run the checkpoint/resume demo",
+    "  /eval          run regression experiments",
+    "  /repo          analyze a local repository",
+    "  /github        clone and analyze a GitHub repository",
+    "  /trace         replay a trace file",
+    "  /traces        list recent trace files",
+    "  /help          show this help",
+    "  /exit          quit",
+    "",
+    "You can also type a plain task and it will run against the current workspace.",
 ]
 
 
@@ -55,39 +59,46 @@ class TerminalUI:
         self.output = output
 
     def run(self) -> None:
+        self.write("Agent Runtime")
+        self.write("Type a task, or /help for commands. Use /exit to quit.")
+        self.write("")
+
         while True:
-            self.clear()
-            self.write("Agent Runtime TUI")
-            self.write("=================")
-            self.write("")
-            for key, label in MENU_OPTIONS:
-                self.write(f"{key}. {label}")
-            self.write("")
-            choice = self.prompt("Select an option").strip().lower()
+            command = self.input("agent-runtime> ").strip()
+            normalized = command.lower()
 
             try:
-                if choice == "1":
-                    self.run_demo()
-                elif choice == "2":
-                    self.run_experiments()
-                elif choice == "3":
-                    self.analyze_local_repo()
-                elif choice == "4":
-                    self.analyze_github_repo()
-                elif choice == "5":
-                    self.replay_trace()
-                elif choice == "6":
-                    self.list_traces()
-                elif choice in {"q", "quit", "exit"}:
+                if not command:
+                    continue
+                if normalized in {"/exit", "exit", "quit", "q"}:
                     self.write("Bye.")
                     return
+                if normalized in {"/help", "help", "?"}:
+                    self.show_help()
+                elif normalized in {"/demo", "demo"}:
+                    self.run_demo()
+                elif normalized in {"/eval", "eval", "experiments"}:
+                    self.run_experiments()
+                elif normalized in {"/repo", "repo"}:
+                    self.analyze_local_repo()
+                elif normalized in {"/github", "github", "clone"}:
+                    self.analyze_github_repo()
+                elif normalized in {"/trace", "trace"}:
+                    self.replay_trace()
+                elif normalized in {"/traces", "traces"}:
+                    self.list_traces()
+                elif "github.com" in command:
+                    self.analyze_github_repo(command)
                 else:
-                    self.write("Unknown option.")
+                    self.run_workspace_task(command)
             except Exception as exc:  # noqa: BLE001 - keep the interactive shell alive.
                 self.write("")
                 self.write(f"Error: {exc}")
+            self.write("")
 
-            self.pause()
+    def show_help(self) -> None:
+        for line in HELP_LINES:
+            self.write(line)
 
     def run_demo(self) -> None:
         workspace = self.prompt_path("Workspace", Path.cwd())
@@ -137,8 +148,8 @@ class TerminalUI:
 
         self.run_repo_analysis(repo_path, task, output_path, json_output)
 
-    def analyze_github_repo(self) -> None:
-        repo_url = self.prompt("GitHub repository URL").strip()
+    def analyze_github_repo(self, repo_url: str = "") -> None:
+        repo_url = repo_url.strip() or self.prompt("GitHub repository URL").strip()
         if not repo_url:
             self.write("Canceled: repository URL is required.")
             return
@@ -151,6 +162,20 @@ class TerminalUI:
 
         repo_path = clone_github_repo(repo_url, clone_dir, force=force_clone)
         self.run_repo_analysis(repo_path, task, output_path, json_output)
+
+    def run_workspace_task(self, task: str) -> None:
+        workspace = Path.cwd()
+        self.write(f"Running task in {workspace}")
+        runtime = AgentRuntime(workspace)
+        state = runtime.start(task)
+
+        self.write("")
+        self.write("Task completed" if state.completed else "Task stopped before completion")
+        self.write(f"- run_id={state.run_id}")
+        self.write(f"- visited_files={len(state.visited_files)}")
+        self.write(f"- trace={runtime.paths.traces / f'{state.run_id}.jsonl'}")
+        for artifact in state.artifacts:
+            self.write(f"- artifact={artifact.path}")
 
     def run_repo_analysis(self, repo_path: Path, task: str, output_path: Path, json_output: Path) -> None:
         agent = RepoAgent(repo_path)
@@ -210,14 +235,6 @@ class TerminalUI:
     def prompt_bool(self, label: str, default: bool) -> bool:
         suffix = "Y/n" if default else "y/N"
         return parse_yes_no(self.input(f"{label} [{suffix}]: "), default)
-
-    def pause(self) -> None:
-        self.write("")
-        self.input("Press Enter to return to the menu...")
-
-    def clear(self) -> None:
-        if self.output.isatty():
-            self.write("\033[2J\033[H", end="")
 
     def write(self, text: str = "", end: str = "\n") -> None:
         self.output.write(f"{text}{end}")

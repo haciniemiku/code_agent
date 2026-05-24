@@ -22,7 +22,7 @@
 
 ## 快速运行
 
-交互式终端界面：
+对话式终端界面：
 
 ```bash
 python -m agent_runtime.tui
@@ -85,7 +85,7 @@ python -m pytest -q
 - `agent_runtime.checkpoint`：checkpoint / resume 持久化与 workspace fingerprint。
 - `agent_runtime.tools`：tool adapter，把文件系统能力封装成受控工具，并阻断 workspace 越界访问。
 - `agent_runtime.repo_agent`：Repo Agent 入口，支持本地 repo 路径和 GitHub URL shallow clone。
-- `agent_runtime.tui`：交互式终端菜单，整合 demo、回归实验、真实仓库分析和 trace 回放。
+- `agent_runtime.tui`：对话式终端入口，支持直接输入任务，并通过 slash commands 触发 demo、回归实验、真实仓库分析和 trace 回放。
 - `agent_runtime.trace_replay`：读取 JSONL trace，统计事件、工具调用、memory hit 和 context build 指标。
 - `agent_runtime.eval_runner`：多场景回归实验，覆盖上下文压缩、记忆复用、中断恢复、workspace drift 和工具边界。
 
