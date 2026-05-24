@@ -70,7 +70,13 @@ TASK_KEYWORDS = (
     "checkpoint",
     "repo",
     "repository",
+    "this repo",
+    "this repository",
     "workspace",
+    "codebase",
+    "what does this repo",
+    "what is this repo",
+    "what does this repository",
     "分析",
     "总结",
     "摘要",
@@ -81,7 +87,9 @@ TASK_KEYWORDS = (
     "测试",
     "回放",
     "仓库",
+    "这个仓库",
     "项目",
+    "这个项目",
     "报告",
     "评测",
     "修复",
@@ -224,7 +232,7 @@ class TerminalUI:
                 elif is_capability_question(command):
                     self.chat_with_api(command)
                 elif looks_like_workspace_task(command):
-                    self.run_workspace_task(command)
+                    self.dispatch_plain_task(command)
                 elif command.startswith("/"):
                     self.write(
                         f"{status_label('unknown', 'yellow', self.color_enabled)} "
@@ -337,6 +345,15 @@ class TerminalUI:
             self.write("API gateway is in mock mode. Configure DeepSeek or use /ask after setting a real provider.")
             return
         self.ask_api(prompt, show_status=False)
+
+    def dispatch_plain_task(self, task: str) -> None:
+        if self.api_gateway.config.provider == "mock":
+            self.write(
+                "That looks like a repository task. Configure an API provider or use /api select, "
+                "then try /agent <task>. Use /run <task> only for the fast deterministic scanner."
+            )
+            return
+        self.run_agent_loop(task)
 
     def run_agent_loop(self, task: str) -> None:
         if not task:

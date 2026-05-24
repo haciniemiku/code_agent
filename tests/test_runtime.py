@@ -141,4 +141,6 @@ def test_tui_intent_helpers_separate_chat_from_tasks() -> None:
     assert not looks_like_workspace_task("你好")
     assert not looks_like_workspace_task("你在说什么")
     assert looks_like_workspace_task("分析这个项目")
+    assert looks_like_workspace_task("这个仓库是干什么的")
+    assert looks_like_workspace_task("what does this repo do")
     assert looks_like_workspace_task("/run summarize this repo")
