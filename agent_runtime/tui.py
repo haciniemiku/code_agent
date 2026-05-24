@@ -45,7 +45,7 @@ def parse_yes_no(value: str, default: bool = False) -> bool:
 def latest_trace(trace_dir: Path) -> Path | None:
     if not trace_dir.exists():
         return None
-    traces = sorted(trace_dir.glob("*.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True)
+    traces = sorted(trace_dir.glob("*.jsonl"), key=lambda path: (path.stat().st_mtime, path.name), reverse=True)
     return traces[0] if traces else None
 
 

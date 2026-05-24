@@ -5,6 +5,9 @@ description = "A minimal Agent Runtime control layer and context governance lab.
 requires-python = ">=3.10"
 dependencies = []
 
+[tool.setuptools]
+packages = ["agent_runtime"]
+
 [project.scripts]
 agent-runtime = "agent_runtime.tui:main"
 agent-runtime-tui = "agent_runtime.tui:main"
