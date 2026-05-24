@@ -27,21 +27,25 @@ class GatewayConfig:
 
     @classmethod
     def from_env(cls) -> GatewayConfig:
-        provider = os.environ.get("AGENT_RUNTIME_API_PROVIDER", "").strip().lower()
+        provider = normalize_provider(os.environ.get("AGENT_RUNTIME_API_PROVIDER", ""))
+        if provider == "auto":
+            if os.environ.get("DEEPSEEK_API_KEY", "").strip():
+                provider = "deepseek"
+            elif os.environ.get("AGENT_RUNTIME_API_KEY", "").strip():
+                provider = "openai-compatible"
+            else:
+                provider = "mock"
+        return cls.for_provider(provider)
+
+    @classmethod
+    def for_provider(cls, provider: str) -> GatewayConfig:
+        provider = normalize_provider(provider)
         api_key = os.environ.get("AGENT_RUNTIME_API_KEY", "").strip()
         base_url = os.environ.get("AGENT_RUNTIME_API_BASE_URL", "").strip()
         model = os.environ.get("AGENT_RUNTIME_API_MODEL", "").strip()
         timeout = float(os.environ.get("AGENT_RUNTIME_API_TIMEOUT", DEFAULT_TIMEOUT_SECONDS))
         retries = int(os.environ.get("AGENT_RUNTIME_API_RETRIES", DEFAULT_RETRIES))
         temperature = float(os.environ.get("AGENT_RUNTIME_API_TEMPERATURE", "0.2"))
-
-        if not provider:
-            if os.environ.get("DEEPSEEK_API_KEY", "").strip():
-                provider = "deepseek"
-            elif api_key:
-                provider = "openai-compatible"
-            else:
-                provider = "mock"
 
         if provider == "deepseek":
             api_key = api_key or os.environ.get("DEEPSEEK_API_KEY", "").strip()
@@ -214,3 +218,16 @@ def redact_secret(value: str) -> str:
     if len(value) <= 8:
         return "***"
     return f"{value[:4]}...{value[-4:]}"
+
+
+def normalize_provider(provider: str) -> str:
+    normalized = provider.strip().lower()
+    aliases = {
+        "": "auto",
+        "auto": "auto",
+        "openai_compatible": "openai-compatible",
+        "openai": "openai-compatible",
+        "deepseek": "deepseek",
+        "mock": "mock",
+    }
+    return aliases.get(normalized, normalized)

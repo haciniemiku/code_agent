@@ -67,6 +67,14 @@ agent-runtime
 ```
 
 如果环境里已经有 `DEEPSEEK_API_KEY`，不需要再设置 `AGENT_RUNTIME_API_PROVIDER`，启动时会自动选择 DeepSeek。
+也可以在 TUI 里临时选择 API：
+
+```bash
+/api
+/api select
+/api use deepseek
+/api use mock
+```
 
 ```bash
 python -m agent_runtime.demo

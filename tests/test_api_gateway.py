@@ -10,6 +10,7 @@ from agent_runtime.api_gateway import (
     GatewayConfig,
     GatewayMessage,
     GatewayResponse,
+    normalize_provider,
     redact_secret,
 )
 from agent_runtime.tui import TerminalUI
@@ -55,6 +56,23 @@ def test_api_gateway_auto_detects_deepseek_key(monkeypatch) -> None:
     assert config.api_key == "sk-deepseek"
     assert config.base_url == DEEPSEEK_BASE_URL
     assert config.model == DEEPSEEK_DEFAULT_MODEL
+
+
+def test_api_gateway_auto_provider_env_detects_deepseek(monkeypatch) -> None:
+    monkeypatch.setenv("AGENT_RUNTIME_API_PROVIDER", "auto")
+    monkeypatch.delenv("AGENT_RUNTIME_API_KEY", raising=False)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek")
+
+    config = GatewayConfig.from_env()
+
+    assert config.provider == "deepseek"
+    assert config.api_key == "sk-deepseek"
+
+
+def test_api_gateway_normalizes_provider_aliases() -> None:
+    assert normalize_provider("") == "auto"
+    assert normalize_provider("openai") == "openai-compatible"
+    assert normalize_provider("openai_compatible") == "openai-compatible"
 
 
 def test_api_gateway_openai_compatible_payload() -> None:
@@ -118,6 +136,31 @@ def test_tui_ask_uses_api_gateway_mock(monkeypatch) -> None:
     assert "provider" in text
     assert "API response via mock" in text
     assert "hello gateway" in text
+
+
+def test_tui_can_switch_api_provider_with_command(monkeypatch) -> None:
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek")
+    output = StringIO()
+    commands = iter(["/api use mock", "/api", "/exit"])
+
+    TerminalUI(input_fn=lambda prompt: next(commands), output=output).run()
+
+    text = output.getvalue()
+    assert "API provider selected" in text
+    assert "provider                     mock" in text
+
+
+def test_tui_can_select_api_provider_interactively(monkeypatch) -> None:
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-deepseek")
+    output = StringIO()
+    commands = iter(["/api select", "2", "/exit"])
+
+    TerminalUI(input_fn=lambda prompt: next(commands), output=output).run()
+
+    text = output.getvalue()
+    assert "Choose API provider" in text
+    assert "API provider selected" in text
+    assert "provider                     deepseek" in text
 
 
 def test_tui_plain_chat_uses_configured_api_gateway() -> None:

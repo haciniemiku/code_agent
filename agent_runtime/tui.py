@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable, TextIO
 
 from .agent_loop import AgentLoop
-from .api_gateway import ApiGateway
+from .api_gateway import ApiGateway, GatewayConfig
 from .demo import ensure_sample_repo
 from .eval_runner import evaluate, write_report
 from .repo_agent import RepoAgent, clone_github_repo, render_repo_report
@@ -24,6 +24,8 @@ HELP_LINES = [
     ("/agent <task>", "Run the model-driven read-only agent loop"),
     ("/ask <text>", "Ask the configured API gateway"),
     ("/api", "Show API gateway configuration"),
+    ("/api select", "Choose API provider interactively"),
+    ("/api use <provider>", "Switch provider: auto, deepseek, openai-compatible, mock"),
     ("/run <task>", "Run an explicit task against the current workspace"),
     ("/demo", "Run the checkpoint/resume demo"),
     ("/eval", "Run regression experiments"),
@@ -193,6 +195,10 @@ class TerminalUI:
                     self.show_help()
                 elif normalized in {"/api", "api"}:
                     self.show_api_config()
+                elif normalized in {"/api select", "api select"}:
+                    self.select_api_provider()
+                elif normalized.startswith("/api use "):
+                    self.switch_api_provider(command[9:].strip())
                 elif normalized.startswith("/agent "):
                     self.run_agent_loop(command[7:].strip())
                 elif normalized.startswith("/ask "):
@@ -263,6 +269,45 @@ class TerminalUI:
 
     def show_api_config(self) -> None:
         self.section("API gateway", "blue")
+        for key, value in self.api_gateway.config.redacted_summary().items():
+            self.write(format_kv(key, value))
+        self.write("")
+        self.write("Use /api select or /api use deepseek|openai-compatible|mock|auto to switch provider.")
+
+    def select_api_provider(self) -> None:
+        self.section("Choose API provider", "blue")
+        self.write("1. auto")
+        self.write("2. deepseek")
+        self.write("3. openai-compatible")
+        self.write("4. mock")
+        choice = self.input("Provider [auto]: ").strip().lower()
+        provider = {
+            "": "auto",
+            "1": "auto",
+            "auto": "auto",
+            "2": "deepseek",
+            "deepseek": "deepseek",
+            "3": "openai-compatible",
+            "openai": "openai-compatible",
+            "openai-compatible": "openai-compatible",
+            "4": "mock",
+            "mock": "mock",
+        }.get(choice)
+        if provider is None:
+            self.write(f"{status_label('unknown', 'yellow', self.color_enabled)} unsupported provider choice.")
+            return
+        self.switch_api_provider(provider)
+
+    def switch_api_provider(self, provider: str) -> None:
+        provider = provider.strip().lower()
+        if provider not in {"auto", "deepseek", "openai-compatible", "openai", "openai_compatible", "mock"}:
+            self.write(f"{status_label('unknown', 'yellow', self.color_enabled)} unsupported provider: {provider}")
+            return
+        if provider == "auto":
+            self.api_gateway = ApiGateway()
+        else:
+            self.api_gateway = ApiGateway(GatewayConfig.for_provider(provider))
+        self.section("API provider selected", "green")
         for key, value in self.api_gateway.config.redacted_summary().items():
             self.write(format_kv(key, value))
 
