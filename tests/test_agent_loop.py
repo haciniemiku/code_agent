@@ -167,6 +167,19 @@ def test_agent_loop_reuses_memory_for_file_reads(tmp_path: Path) -> None:
     assert summary["memory_hits"] == 1
 
 
+def test_agent_loop_persists_session_context_between_runs(tmp_path: Path) -> None:
+    first_gateway = ScriptedGateway([json.dumps({"type": "final", "content": "First answer mentions Docker."})])
+    first = AgentLoop(tmp_path, gateway=first_gateway).run("explain deployment")
+
+    second_gateway = ScriptedGateway([json.dumps({"type": "final", "content": "continued from session"})])
+    second = AgentLoop(tmp_path, gateway=second_gateway).run("change the second point", session_id=first.session_id)
+
+    assert second.session_id == first.session_id
+    first_request = second_gateway.calls[0]
+    assert any("Persistent session context follows" in message.content for message in first_request)
+    assert any("First answer mentions Docker." in message.content for message in first_request)
+
+
 def test_tui_agent_command_uses_agent_loop(tmp_path: Path, monkeypatch) -> None:
     (tmp_path / "README.md").write_text("# Demo\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
@@ -186,6 +199,25 @@ def test_tui_agent_command_uses_agent_loop(tmp_path: Path, monkeypatch) -> None:
     assert "model-driven coding loop" in text
     assert "Agent completed" in text
     assert "Found README.md." in text
+
+
+def test_tui_agent_command_reuses_current_session(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    output = StringIO()
+    commands = iter(["/agent first task", "/agent follow up", "/exit"])
+
+    ui = TerminalUI(input_fn=lambda prompt: next(commands), output=output)
+    ui.api_gateway = ScriptedGateway(
+        [
+            json.dumps({"type": "final", "content": "first answer"}),
+            json.dumps({"type": "final", "content": "second answer"}),
+        ]
+    )
+    ui.run()
+
+    assert ui.agent_session_id is not None
+    assert len(list((tmp_path / ".agent_runs" / "sessions").glob("session_*.json"))) == 1
+    assert "session_id" in output.getvalue()
 
 
 def test_agent_loop_applies_approved_edit(tmp_path: Path) -> None:

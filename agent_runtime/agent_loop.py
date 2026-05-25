@@ -14,6 +14,7 @@ from .api_gateway import ApiGateway, GatewayMessage
 from .context import ContextBuilder
 from .memory import MemoryStore
 from .models import AgentState, RuntimePaths
+from .session import AgentSession, SessionStore
 from .tools import ToolAdapter
 from .trace import TraceRecorder
 from .trace_replay import render_summary, summarize_trace
@@ -72,6 +73,7 @@ class ModelAction:
 @dataclass(frozen=True)
 class AgentLoopResult:
     run_id: str
+    session_id: str
     final_answer: str
     tool_calls: list[dict[str, Any]]
     trace_path: str
@@ -91,21 +93,34 @@ class AgentLoop:
     ):
         self.workspace = Path(workspace).resolve()
         self.paths = RuntimePaths.under(self.workspace)
-        for path in (self.paths.root, self.paths.traces, self.paths.artifacts):
+        for path in (self.paths.root, self.paths.traces, self.paths.sessions, self.paths.artifacts):
             path.mkdir(parents=True, exist_ok=True)
         self.gateway = gateway or ApiGateway()
         self.memory = MemoryStore(self.paths.memory_db)
         self.tools = ToolAdapter(self.workspace, self.paths.artifacts)
         self.context = ContextBuilder(self.memory, context_budget_chars)
         self.traces = TraceRecorder(self.paths.traces)
+        self.sessions = SessionStore(self.paths.sessions)
         self.max_turns = max_turns
         self.approval_callback = approval_callback or deny_approval
 
-    def run(self, task: str) -> AgentLoopResult:
+    def run(self, task: str, session_id: str | None = None) -> AgentLoopResult:
+        session = self._load_or_create_session(session_id, task)
         state = AgentState(
             task=task,
             workspace=str(self.workspace),
             plan=["understand task", "inspect repository with tools", "edit or test if needed", "answer with evidence"],
+        )
+        state.recent_messages = session.recent_messages(limit=8)
+        session.add_run(state.run_id)
+        self.traces.record(
+            state.run_id,
+            "session_loaded",
+            {
+                "session_id": session.session_id,
+                "message_count": len(session.messages),
+                "touched_files": session.touched_files[-20:],
+            },
         )
         context = self.context.build(state)
         self.traces.record(
@@ -127,8 +142,19 @@ class AgentLoop:
                     + context.prompt
                 ),
             ),
-            GatewayMessage(role="user", content=task),
         ]
+        if session.messages or session.touched_files:
+            messages.append(
+                GatewayMessage(
+                    role="system",
+                    content=(
+                        "Persistent session context follows. Use it to resolve follow-up references, "
+                        "but verify repository facts with tools.\n\n"
+                        + session.summary()
+                    ),
+                )
+            )
+        messages.append(GatewayMessage(role="user", content=task))
         tool_calls: list[dict[str, Any]] = []
 
         for turn in range(self.max_turns):
@@ -155,8 +181,10 @@ class AgentLoop:
             if action.type == "final":
                 answer = action.content or response.content
                 self.traces.record(state.run_id, "final_answer", {"turn": turn, "content": answer[:2000]})
+                self._save_session_result(session, state.run_id, task, answer, tool_calls)
                 return AgentLoopResult(
                     run_id=state.run_id,
+                    session_id=session.session_id,
                     final_answer=answer,
                     tool_calls=tool_calls,
                     trace_path=str(self.paths.traces / f"{state.run_id}.jsonl"),
@@ -166,8 +194,10 @@ class AgentLoop:
             if action.type != "tool_call":
                 answer = response.content
                 self.traces.record(state.run_id, "final_answer", {"turn": turn, "content": answer[:2000]})
+                self._save_session_result(session, state.run_id, task, answer, tool_calls)
                 return AgentLoopResult(
                     run_id=state.run_id,
+                    session_id=session.session_id,
                     final_answer=answer,
                     tool_calls=tool_calls,
                     trace_path=str(self.paths.traces / f"{state.run_id}.jsonl"),
@@ -203,13 +233,42 @@ class AgentLoop:
 
         answer = "Agent stopped before a final answer because max_turns was reached."
         self.traces.record(state.run_id, "agent_stopped", {"reason": "max_turns", "max_turns": self.max_turns})
+        self._save_session_result(session, state.run_id, task, answer, tool_calls)
         return AgentLoopResult(
             run_id=state.run_id,
+            session_id=session.session_id,
             final_answer=answer,
             tool_calls=tool_calls,
             trace_path=str(self.paths.traces / f"{state.run_id}.jsonl"),
             completed=False,
         )
+
+    def _load_or_create_session(self, session_id: str | None, task: str) -> AgentSession:
+        if session_id:
+            return self.sessions.load(session_id)
+        return self.sessions.create(task)
+
+    def _save_session_result(
+        self,
+        session: AgentSession,
+        run_id: str,
+        task: str,
+        answer: str,
+        tool_calls: list[dict[str, Any]],
+    ) -> None:
+        session.add_message("user", task, run_id=run_id)
+        session.add_message("assistant", answer, run_id=run_id)
+        for item in tool_calls[-20:]:
+            summary = item.get("result", "")
+            if len(summary) > 700:
+                summary = summary[:700] + "..."
+            session.add_message(
+                "tool",
+                f"{item.get('tool')} {json.dumps(item.get('args', {}), ensure_ascii=False)} => {summary}",
+                run_id=run_id,
+            )
+        session.add_touched_files(extract_touched_files(tool_calls))
+        self.sessions.save(session)
 
     def execute_tool(self, action: ModelAction, state: AgentState) -> str:
         if action.tool == "list_files":
@@ -487,3 +546,15 @@ def is_allowed_command(args: list[str], workspace: Path) -> bool:
     if args in (["git", "status"], ["git", "status", "--short"]):
         return True
     return False
+
+
+def extract_touched_files(tool_calls: list[dict[str, Any]]) -> list[str]:
+    paths = []
+    for item in tool_calls:
+        args = item.get("args")
+        if not isinstance(args, dict):
+            continue
+        path = args.get("path")
+        if isinstance(path, str) and path.strip():
+            paths.append(path.strip())
+    return paths

@@ -145,6 +145,7 @@ class RuntimePaths:
     root: Path
     checkpoints: Path
     traces: Path
+    sessions: Path
     memory_db: Path
     artifacts: Path
 
@@ -155,6 +156,7 @@ class RuntimePaths:
             root=root,
             checkpoints=root / "checkpoints",
             traces=root / "traces",
+            sessions=root / "sessions",
             memory_db=root / "memory.sqlite3",
             artifacts=workspace / "artifacts",
         )

@@ -12,8 +12,10 @@ from .agent_loop import AgentLoop
 from .api_gateway import ApiGateway, GatewayConfig
 from .demo import ensure_sample_repo
 from .eval_runner import evaluate, write_report
+from .models import RuntimePaths
 from .repo_agent import RepoAgent, clone_github_repo, render_repo_report
 from .runtime import AgentRuntime
+from .session import SessionStore
 from .trace_replay import render_summary, summarize_trace
 
 
@@ -22,6 +24,9 @@ InputFn = Callable[[str], str]
 
 HELP_LINES = [
     ("/agent <task>", "Run the model-driven coding agent loop"),
+    ("/sessions", "List saved agent sessions"),
+    ("/resume-session <id>", "Continue a saved agent session"),
+    ("/new-session", "Start a fresh agent session"),
     ("/ask <text>", "Ask the configured API gateway"),
     ("/api", "Show API gateway configuration"),
     ("/api select", "Choose API provider interactively"),
@@ -185,6 +190,7 @@ class TerminalUI:
         self.output = output
         self.color_enabled = output.isatty() and not os.environ.get("NO_COLOR")
         self.api_gateway = ApiGateway()
+        self.agent_session_id: str | None = None
 
     def run(self) -> None:
         self.show_welcome()
@@ -207,6 +213,13 @@ class TerminalUI:
                     self.select_api_provider()
                 elif normalized.startswith("/api use "):
                     self.switch_api_provider(command[9:].strip())
+                elif normalized == "/sessions":
+                    self.list_sessions()
+                elif normalized.startswith("/resume-session "):
+                    self.resume_session(command[len("/resume-session ") :].strip())
+                elif normalized == "/new-session":
+                    self.agent_session_id = None
+                    self.write(f"{status_label('session', 'green', self.color_enabled)} next /agent starts a new session.")
                 elif normalized.startswith("/agent "):
                     self.run_agent_loop(command[7:].strip())
                 elif normalized.startswith("/ask "):
@@ -362,14 +375,44 @@ class TerminalUI:
 
         self.write(f"{status_label('agent', 'yellow', self.color_enabled)} model-driven coding loop")
         loop = AgentLoop(Path.cwd(), gateway=self.api_gateway, approval_callback=self.approve_agent_edit)
-        result = loop.run(task)
+        result = loop.run(task, session_id=self.agent_session_id)
+        self.agent_session_id = result.session_id
         self.write("")
         self.section("Agent completed" if result.completed else "Agent stopped", "green" if result.completed else "yellow")
         self.write(format_kv("run_id", result.run_id))
+        self.write(format_kv("session_id", result.session_id))
         self.write(format_kv("tool_calls", len(result.tool_calls)))
         self.write(format_kv("trace", result.trace_path))
         self.write("")
         self.write(result.final_answer)
+
+    def list_sessions(self) -> None:
+        store = SessionStore(RuntimePaths.under(Path.cwd()).sessions)
+        sessions = store.list_recent(limit=20)
+        self.write("")
+        if not sessions:
+            self.write(f"{status_label('empty', 'yellow', self.color_enabled)} no saved sessions found.")
+            return
+
+        self.section("Recent sessions", "blue")
+        for session in sessions:
+            marker = "*" if session.session_id == self.agent_session_id else " "
+            title = session.title or "(untitled)"
+            self.write(
+                f"{marker} {session.session_id}  runs={len(session.run_ids)}  "
+                f"files={len(session.touched_files)}  {title}"
+            )
+
+    def resume_session(self, session_id: str) -> None:
+        if not session_id:
+            self.write(f"{status_label('empty', 'yellow', self.color_enabled)} /resume-session needs a session id.")
+            return
+        store = SessionStore(RuntimePaths.under(Path.cwd()).sessions)
+        session = store.load(session_id)
+        self.agent_session_id = session.session_id
+        self.write(f"{status_label('session', 'green', self.color_enabled)} resumed {session.session_id}")
+        if session.title:
+            self.write(format_kv("title", session.title))
 
     def approve_agent_edit(self, path: str, diff: str) -> bool:
         self.write("")
