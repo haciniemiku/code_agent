@@ -1,0 +1,16 @@
+.git/
+.github/
+.agent_runs/
+.pytest_cache/
+*.egg-info/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+real_repos/
+sample_repo/
+artifacts/
+.env
+.env.*
+Dockerfile
+docker-compose*.yml
